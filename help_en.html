@@ -152,7 +152,10 @@ It must start with a half-width <code>$</code>; otherwise the expression is pars
 <h2>7. Expression Calculator</h2>
 <p>Open the <b>expression canvas</b> via "Features → Expression Calculator": expressions, equations and points are laid out as cards, formulas are colored by expression-tree depth (red → green → blue → purple, cycling every four levels), and any sub-structure can be selected, dragged, transformed or solved.</p>
 <ul>
-<li><b>Toolbar</b>: input box and "Add", expression counter, Add geometric expression, Add common equation, Undo / Redo.</li>
+<li><b>Layout</b>: the canvas is split into a storage area (left) and a computation area (right); the right panel is the <b>Toolbox</b> (expression count, Undo / Redo, Clear computation area). The bottom area has three tabs: Expression properties (plain text) / Operation history / Calculation log (a layered workflow graph: new objects start at the left, derived objects are linked by method-labelled arrows).</li>
+<li><b>Resizing</b>: drag the vertical bar between storage and computation to resize the left column (160–520px); the toolbox and bottom tab area also have draggable splitters. Sizes are saved with the file.</li>
+<li><b>Adding objects</b>: the "+" button at the lower right of the computation area opens a two-tab dialog; the first tab contains the original common-object templates, the second accepts expressions / equations / functions with a live preview, and the third is the former geometric-expression dialog.</li>
+<li><b>Point drag</b>: dropping a point card onto another point offers distance, slope of the connecting line, or the line equation. Dropping a point onto a line card offers point-line distance, the perpendicular line through the point, and coordinate substitution using the line equation (e.g. (x1, k*x1+m) or ((y1-m)/k, y1)).</li>
 <li><b>Canvas</b>: cards are placed freely; the slider at the upper right scales the font (42px by default).</li>
 <li><b>Properties</b> (right): title, expression, variables and range of the selected card; the splitter is draggable (150–520px).</li>
 <li><b>Detail pane</b> (bottom): tree structure and SymPy expression of the selected node.</li>
@@ -182,25 +185,53 @@ It must start with a half-width <code>$</code>; otherwise the expression is pars
 </ul>
 
 <h3>Common equations and geometric expressions</h3>
-<p><b>Add common equation</b> offers five templates; parameters accept numbers or expressions, and <b>a blank field keeps its symbol</b>:</p>
+<p>The second tab of the Add dialog, <b>Common objects</b>, offers six object kinds (point, circle, line, ellipse, hyperbola, parabola); parameters accept numbers or expressions, and <b>a blank field keeps its symbol</b>:</p>
 <table>
 <tr><th>Type</th><th>Form</th><th>Parameters</th></tr>
+<tr><td>Point</td><td>P(x₀, y₀)</td><td>name (card title), index (fills xₙ / yₙ), x₀, y₀; coordinates may also be typed directly</td></tr>
 <tr><td>Circle</td><td>(x−a)²+(y−b)²=r²</td><td>a, b, r</td></tr>
 <tr><td>Line</td><td>Ax+By+C=0 / y=kx+m</td><td>A, B, C / k, m</td></tr>
-<tr><td>Ellipse</td><td>x²/a²+y²/b²=1</td><td>a, b</td></tr>
-<tr><td>Hyperbola</td><td>x²/a²−y²/b²=1 / y²/a²−x²/b²=1</td><td>a, b</td></tr>
+<tr><td>Ellipse</td><td>x²/a²+y²/b²=1</td><td>a², b² (enter squared semi-axes, e.g. 9, 4)</td></tr>
+<tr><td>Hyperbola</td><td>x²/a²−y²/b²=1 / y²/a²−x²/b²=1</td><td>a², b² (squared semi-axes)</td></tr>
 <tr><td>Parabola</td><td>y²=2px / y²=−2px / x²=2py / x²=−2py / y=a(x−h)²+k</td><td>p / a, h, k</td></tr>
 </table>
-<p>Choosing <b>Create from conditions</b> on the left derives the parameters instead: general conditions are <b>through point</b> and <b>parameter relation</b>; each type adds its own — line (slope, intercept), circle (line through the center, radius), ellipse and hyperbola (eccentricity, axis lengths, focal distance), parabola (directrix, focus — standard forms only). <b>Every solution set produces a card</b>; insufficient conditions keep the parameters, while conflicting or non-real conditions are reported.</p>
-<p><b>Add geometric expression</b>: point-line distance, intersection of two lines, midpoint of the intersection segment, triangle area (three points / line + conic + point). Points, lines and curves can be picked from existing cards or typed directly (<code>(2, 3)</code>, <code>y=x+1</code>, <code>x^2/9+y^2/4=1</code>); results remain fully transformable cards.</p>
+<p>Points only support direct definition (<b>Create from conditions</b> is disabled); <b>name</b> becomes the card title, and the <b>index</b> spin box fills xₙ / yₙ (set to 1 for x1 / y1). Coordinates can also be typed directly. For other objects, choosing <b>Create from conditions</b> on the left derives the parameters instead: general conditions are <b>through point</b> and <b>parameter relation</b>; each type adds its own — line (slope, intercept), circle (line through the center, radius), ellipse and hyperbola (eccentricity, axis lengths, focal distance), parabola (directrix, focus — standard forms only). <b>Every solution set produces a card</b>; insufficient conditions keep the parameters, while conflicting or non-real conditions are reported.</p>
+<p><b>Geometric expressions</b> (third tab of the Add dialog): two-point slope, point-line distance, intersection of two lines, midpoint of the intersection segment, triangle area (three points / line + conic + point). Points, lines and curves can be picked from existing cards or typed directly (<code>(2, 3)</code>, <code>y=x+1</code>, <code>x^2/9+y^2/4=1</code>); results remain fully transformable cards.</p>
+
+<h3>Card management and origins</h3>
+<ul>
+<li><b>Numbers</b>: each card shows <code>#3</code> at the bottom-left; derived cards also show their origins, e.g. "from #1 ellipse, #2 line", so the x₁+x₂ / x₁·x₂ cards produced by a system solve are traceable.</li>
+<li><b>Groups</b>: cards produced by one solve share a colour bar; selecting any card highlights the whole group.</li>
+<li><b>Context menu</b>: Vieta substitution, fixed point, factor, copy, collapse, delete.</li>
+</ul>
+
+<h3>Storage and computation areas</h3>
+<ul>
+<li>The left side of the canvas is the <b>storage area</b>: one rendered formula per row, with no transforms; click a row to add that expression to the computation area on the right.</li>
+<li>Use the <b>Store</b> button at a card's lower right, or drag the card onto the storage area. Identical expressions are stored only once.</li>
+<li>Stored expressions are saved in <code>.cca</code> files; the right panel now shows only the properties of the selected card or node.</li>
+</ul>
 
 <h3>Cards and undo</h3>
 <ul>
 <li>Drag the red handle at a card's upper left to move it; on release, an overlap with another card (8px margin) sends it back with a short red border.</li>
-<li>Three buttons at the lower right: <b>Copy</b>, <b>Delete</b>, <b>Fold</b> (folded cards still typeset the formula but no longer respond to node interaction).</li>
+<li>Four buttons at the lower right: <b>Copy</b>, <b>Store</b>, <b>Delete</b>, <b>Fold</b> (folded cards still typeset the formula but no longer respond to node interaction).</li>
 <li>Double-click the title row to edit it (Enter commits, Esc cancels); the properties panel shows title, expression, variables and range.</li>
-<li>Toolbar Undo / Redo or <code>Ctrl+Z</code> / <code>Ctrl+Y</code> steps through whole-canvas snapshots; font size and selection are not recorded.</li>
+<li>Toolbox Undo / Redo or <code>Ctrl+Z</code> / <code>Ctrl+Y</code> steps through whole-canvas snapshots; font size and selection are not recorded.</li>
+<li>The toolbox "Clear computation area" removes every card on the right at once; the storage area is untouched. It asks for confirmation and can be undone, including origins and groups.</li>
 <li>The interface is bilingual; switching the language in Settings refreshes the canvas while keeping every card. The <b>theme</b> follows the light / dark setting of the main window — cards, layered formula colors and scrollbars update in place without re-adding anything. Formulas are rendered by the bundled MathJax, no network needed.</li>
+</ul>
+
+<h3>Analytic-geometry tools (card context menu)</h3>
+<p>Conic problems are solved entirely on the free canvas: add curves, lines and points as cards, then derive step by step. The app provides computation tools, not a fixed solution flow.</p>
+<ul>
+<li><b>Two-point slope</b>: choose "Two-point slope" on the Geometric expressions tab of the Add dialog; coordinates may be symbolic (e.g. <code>(x1, y1)</code>) and the result is a slope card.</li>
+<li><b>Card context menu</b>: Vieta substitution…, fixed point…, factor, copy, collapse, delete.</li>
+<li><b>Vieta substitution</b>: eliminates x1, y1, x2, y2 using the Vieta relations of the chosen line and curve; expressions produce a simplified result, equations produce a relation in the parameters.</li>
+<li><b>Fixed point</b>: choose a parametric line and a relation card; the relation is factored over algebraic extensions and each branch gives a fixed point; known points can be excluded.</li>
+<li><b>Factor</b>: factors either side of an equation or an expression over algebraic extensions.</li>
+<li><b>Symbolic subscripts</b>: <code>x1, y1, k2</code> stay whole symbols instead of being split as <code>x*1</code>.</li>
+<li><b>Saving</b>: cards, positions, titles and collapsed state are stored in the <code>expr</code> section of <code>.cca</code> files.</li>
 </ul>
 
 <h2>8. Productivity Tools</h2>

@@ -905,7 +905,7 @@ class Functions(QWidget, Ui_functions):
         self.ss = parent.ss
         self.geo_plane_dict = {}
         self.geo_solid_dict = {}
-        self.parent = parent
+        self.main_window = parent
         if not hasattr(parent, "pjs"):
             parent.pjs = {}
         if not hasattr(parent, "ljs"):
@@ -1023,11 +1023,11 @@ class Functions(QWidget, Ui_functions):
     def geometry_snapshot(self):
         """已定义对象的快照（函数名 + 几何对象的名称与类别），用于判断列表是否需要刷新。"""
 
-        return (tuple(sorted(self.parent.fs)),
+        return (tuple(sorted(self.main_window.fs)),
                 tuple(sorted((name, value[0])
-                            for name, value in self.parent.pjs.items())),
+                            for name, value in self.main_window.pjs.items())),
                 tuple(sorted((name, value[0])
-                             for name, value in self.parent.ljs.items())))
+                             for name, value in self.main_window.ljs.items())))
 
     def showEvent(self, event):
         """切换至本页时同步对象列表与参数下拉框（仅在对象集合变化时重建）。"""
@@ -1095,7 +1095,7 @@ class Functions(QWidget, Ui_functions):
         if base is None:
             return ""
 
-        store = self.parent.pjs if dim == "plane" else self.parent.ljs
+        store = self.main_window.pjs if dim == "plane" else self.main_window.ljs
         used = {name for name, value in store.items() if value[0] == obj_type}
         number = 1
         while base + str(number) in used:
@@ -1172,7 +1172,7 @@ class Functions(QWidget, Ui_functions):
 
         if spec is None or spec.dim is None:
             return []
-        store = self.parent.pjs if spec.dim == "plane" else self.parent.ljs
+        store = self.main_window.pjs if spec.dim == "plane" else self.main_window.ljs
         return [name for name, value in store.items()
                 if value[0] == ROLE_CATEGORY[role]]
 
@@ -1181,7 +1181,7 @@ class Functions(QWidget, Ui_functions):
 
         if spec.dim is None:
             return spec.store
-        return self.parent.pjs if spec.dim == "plane" else self.parent.ljs
+        return self.main_window.pjs if spec.dim == "plane" else self.main_window.ljs
 
     def make_cell_widget(self, field, spec = None):
         """按行的角色生成单元格控件。
@@ -1217,7 +1217,7 @@ class Functions(QWidget, Ui_functions):
                 elif index == 1:
                     open_cache(lineedit)
                 else:
-                    self.parent._on_insert_cache(lineedit)
+                    self.main_window._on_insert_cache(lineedit)
             return run
 
         lineedit.input_action = QAction(QIcon.fromTheme("input-keyboard"), tr("MainWindow", "可视化输入"), lineedit)
@@ -1262,7 +1262,7 @@ class Functions(QWidget, Ui_functions):
     def geo_lookup(self, dim):
         """几何对象查找：按角色与名称取出已创建的对象。"""
 
-        store = self.parent.pjs if dim == "plane" else self.parent.ljs
+        store = self.main_window.pjs if dim == "plane" else self.main_window.ljs
 
         def lookup(role, name):
             name = name.strip()
@@ -1296,7 +1296,7 @@ class Functions(QWidget, Ui_functions):
             if isinstance(obj, str):
                 QMessageBox.warning(self, "Error", tr("functions", "创建几何对象失败：\n") + obj)
                 return
-            store = self.parent.pjs if spec.dim == "plane" else self.parent.ljs
+            store = self.main_window.pjs if spec.dim == "plane" else self.main_window.ljs
             store[name] = (category, obj)
 
         # 4. 保存取值
@@ -1368,7 +1368,7 @@ class Functions(QWidget, Ui_functions):
                 del spec.store[obj_name]
                 deleted = True
         for dim in GEOMETRY:
-            store = self.parent.pjs if dim == "plane" else self.parent.ljs
+            store = self.main_window.pjs if dim == "plane" else self.main_window.ljs
             if obj_name in store:
                 del store[obj_name]
                 deleted = True
@@ -1492,15 +1492,15 @@ class Functions(QWidget, Ui_functions):
 
         if self.draw_mode.currentIndex() == 0:
             from functions.paint2D import draw2d
-            return self.parent.pjs, draw2d
+            return self.main_window.pjs, draw2d
         from functions.paint3D import draw3d
-        return self.parent.ljs, draw3d
+        return self.main_window.ljs, draw3d
 
     def draw_list_entries(self):
         """当前绘图模式下列表中的条目：(名称, 类别或 None)。"""
 
         if self.draw_mode.currentIndex() == DRAW_FUNC_INDEX:
-            return [(name, None) for name in self.parent.fs]
+            return [(name, None) for name in self.main_window.fs]
         return [(name, value[0]) for name, value in self.draw_store()[0].items()]
 
     def update_draw_objs(self):
@@ -1563,7 +1563,7 @@ class Functions(QWidget, Ui_functions):
         from core.render import attach_plot_toolbar
         try:
             fig = painter(objects, figsize=(6.0, 5.1), dpi=100,
-                          theme=getattr(self.parent, 'theme', 'light'))
+                          theme=getattr(self.main_window, 'theme', 'light'))
             self.draw_canvas = FigureCanvas(fig)
             self.draw_toolbar = attach_plot_toolbar(self.draw_layout, self.draw_canvas,
                                                     self,
@@ -1583,15 +1583,15 @@ class Functions(QWidget, Ui_functions):
             if item.checkState() != Qt.CheckState.Checked:
                 continue
             name = item.data(Qt.ItemDataRole.UserRole)
-            if name not in self.parent.fs:
+            if name not in self.main_window.fs:
                 continue
             try:
-                expr = sympify(self.parent.fs[name][1], self.parent.fs, is_simplify = True)
+                expr = sympify(self.main_window.fs[name][1], self.main_window.fs, is_simplify = True)
             except Exception as e:
                 QMessageBox.warning(self, "Error",
                                     tr("functions", "绘制时出错：\n") + str(e))
                 return
-            entries.append((name, expr, self.parent.fs[name][3]))
+            entries.append((name, expr, self.main_window.fs[name][3]))
         if not entries:
             return
 
@@ -1601,7 +1601,7 @@ class Functions(QWidget, Ui_functions):
         from functions.paint2D import draw_functions
         try:
             fig = draw_functions(entries, figsize=(6.0, 5.1), dpi=100,
-                                 theme=getattr(self.parent, 'theme', 'light'))
+                                 theme=getattr(self.main_window, 'theme', 'light'))
             self.draw_canvas = FigureCanvas(fig)
             self.draw_toolbar = attach_plot_toolbar(self.draw_layout, self.draw_canvas,
                                                     self, wheel_zoom=True)

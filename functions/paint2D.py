@@ -9,8 +9,9 @@ from matplotlib.figure import Figure
 from matplotlib.patches import Circle as MplCircle, Arc as MplArc
 from sympy import (
     Point, Line, Circle, Triangle, Polygon, Segment, Ray,
-    Symbol, pi, sqrt, N,
+    Point3D, Plane, Symbol, pi, sqrt, N,
 )
+from sympy.geometry.line import LinearEntity3D
 
 
 # ============================================================
@@ -76,9 +77,12 @@ def _get_line_extents(line, xlim, ylim):
     x_sym = next((s for s in free_syms if s.name == 'x'), Symbol('x'))
     y_sym = next((s for s in free_syms if s.name == 'y'), Symbol('y'))
 
-    A = float(eq.coeff(x_sym, 1))
-    B = float(eq.coeff(y_sym, 1))
-    C = float(eq.subs({x_sym: 0, y_sym: 0}))
+    try:
+        A = float(eq.coeff(x_sym, 1))
+        B = float(eq.coeff(y_sym, 1))
+        C = float(eq.subs({x_sym: 0, y_sym: 0}))
+    except (TypeError, ValueError):
+        return []
     
     # 垂直直线 B=0
     if abs(B) < 1e-12:
@@ -162,11 +166,7 @@ def _plot_ray(ax, ray, style, xlim=None, ylim=None, label_text=None):
     src = ray.source
     d = ray.direction
     sx, sy = _to_float(src.x), _to_float(src.y)
-    
-    # 沿方向延伸到视口外
-    t_far = 1e6
-    rx, ry = sx + t_far * _to_float(d.x), sy + t_far * _to_float(d.y)
-    
+
     # 用线段方式画射线（起点到远处点）
     temp_line = Line(src, Point(sx + 1000 * _to_float(d.x), sy + 1000 * _to_float(d.y)))
     pts = _get_line_extents(temp_line, xlim, ylim)
@@ -269,8 +269,6 @@ def draw2d(objects, figsize=(8.0, 6.0), dpi=100,
     # 配置中文字体（避免 label 中汉字显示为方框）
     import matplotlib as _mpl
     _fonts = ['Microsoft YaHei', 'SimHei', 'SimSun', 'KaiTi', 'DejaVu Sans']
-    _mpl.rcParams['font.sans-serif'] = _fonts
-    _mpl.rcParams['axes.unicode_minus'] = False
 
     fig = Figure(figsize=figsize, dpi=dpi)
     ax = fig.add_subplot(111)
@@ -290,8 +288,13 @@ def draw2d(objects, figsize=(8.0, 6.0), dpi=100,
             ylim = (ymin - dy, ymax + dy)
 
     # 绘制每个对象（rc_context 让标注/文字颜色跟随主题前景色）
-    with _mpl.rc_context({'text.color': fg, 'axes.labelcolor': fg}):
+    rc = {'font.family': 'sans-serif', 'font.sans-serif': _fonts,
+          'axes.unicode_minus': False,
+          'text.color': fg, 'axes.labelcolor': fg}
+    with _mpl.rc_context(rc):
         for obj, user_style in objects:
+            if isinstance(obj, (Point3D, Plane)) or isinstance(obj, LinearEntity3D):
+                continue
             style = _merge_style(obj, user_style)
             label_text = style.pop('label', None)
 
@@ -344,8 +347,12 @@ def _compute_bbox(objects):
     for obj, _ in objects:
         pts = _collect_points(obj)
         for p in pts:
-            all_x.append(_to_float(p.x))
-            all_y.append(_to_float(p.y))
+            try:
+                all_x.append(_to_float(p.x))
+                all_y.append(_to_float(p.y))
+            except (TypeError, ValueError):
+                # 含符号参数的点无法参与数值包围盒计算，跳过
+                continue
 
     if not all_x:
         return None
@@ -366,6 +373,8 @@ def _compute_bbox(objects):
 
 def _collect_points(obj):
     """从几何对象中提取所有特征点"""
+    if isinstance(obj, (Point3D, Plane)) or isinstance(obj, LinearEntity3D):
+        return []
     if isinstance(obj, Point):
         return [obj]
     elif isinstance(obj, (Line, Segment)):
@@ -411,8 +420,6 @@ def draw_functions(entries, figsize=(6.0, 5.1), dpi=100,
     """
     import matplotlib as _mpl
     _fonts = ['Microsoft YaHei', 'SimHei', 'SimSun', 'KaiTi', 'DejaVu Sans']
-    _mpl.rcParams['font.sans-serif'] = _fonts
-    _mpl.rcParams['axes.unicode_minus'] = False
 
     from sympy import lambdify
     fig = Figure(figsize=figsize, dpi=dpi)
@@ -423,7 +430,10 @@ def draw_functions(entries, figsize=(6.0, 5.1), dpi=100,
 
     xs = np.linspace(xlim[0], xlim[1], samples)
     drawn = []
-    with _mpl.rc_context({'text.color': fg, 'axes.labelcolor': fg}):
+    rc = {'font.family': 'sans-serif', 'font.sans-serif': _fonts,
+          'axes.unicode_minus': False,
+          'text.color': fg, 'axes.labelcolor': fg}
+    with _mpl.rc_context(rc):
         for i, (name, expr, var_text) in enumerate(entries):
             try:
                 var = Symbol(var_text)

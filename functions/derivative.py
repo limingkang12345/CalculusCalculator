@@ -1,4 +1,4 @@
-﻿from sympy import diff, idiff, solve, Eq, radsimp
+from sympy import diff, idiff, solve, Eq, radsimp
 from core.sympify import sympify
 
 

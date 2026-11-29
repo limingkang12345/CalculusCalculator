@@ -700,7 +700,7 @@ class GuideDialog(QDialog):
         last = idx == total - 1
         self._btn_next.setVisible(not last)
         self._btn_finish.setVisible(last)
-        self._btn_next.setEnabled(True)
+        self._btn_next.setEnabled(not last)
 
     # --------------------------------------------------------- exercise
     def _render_exercise(self, content_idx):

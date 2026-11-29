@@ -376,6 +376,8 @@ def vector3d_angle(v1_dx, v1_dy, v1_dz, v2_dx, v2_dy, v2_dz, fs):
     dot = a.dot(b)
     mag1 = sqrt(a.dot(a))
     mag2 = sqrt(b.dot(b))
+    if mag1.is_zero or mag2.is_zero:
+        raise ValueError("零向量没有方向，无法求夹角")
     return radsimp(acos(dot / (mag1 * mag2)))
 
 

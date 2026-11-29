@@ -54,7 +54,8 @@ def ensure_webengine_ready(timeout_ms=15000):
         timer.timeout.connect(loop.quit)
         timer.start(timeout_ms)
         view.load(QUrl("about:blank"))
-        loop.exec()
+        if not state["done"]:
+            loop.exec()
         timer.stop()
         try:
             view.loadFinished.disconnect(_on_loaded)

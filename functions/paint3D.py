@@ -69,14 +69,17 @@ def _get_line3d_extents(line, xlim, ylim, zlim):
     """获取三维直线在视口范围内的两个端点"""
     p0 = line.projection(Point3D(0, 0, 0))
     d = line.direction
-    dx, dy, dz = _to_float(d.x), _to_float(d.y), _to_float(d.z)
+    try:
+        dx, dy, dz = _to_float(d.x), _to_float(d.y), _to_float(d.z)
+        p0x, p0y, p0z = _to_float(p0.x), _to_float(p0.y), _to_float(p0.z)
+    except (TypeError, ValueError):
+        return []
 
     # 用参数 t 表示直线上点：P = p0 + t * d
     # 在六个边界面上求 t
     x1, x2 = xlim
     y1, y2 = ylim
     z1, z2 = zlim
-    p0x, p0y, p0z = _to_float(p0.x), _to_float(p0.y), _to_float(p0.z)
 
     t_candidates = []
     eps = 1e-12
@@ -185,6 +188,10 @@ def _plot_plane(ax, plane, style, xlim=None, ylim=None, zlim=None, label_text=No
     px0, py0, pz0 = _to_float(some_pt.x), _to_float(some_pt.y), _to_float(some_pt.z)
     D = -(A * px0 + B * py0 + C * pz0)
 
+    if label_text:
+        ax.text(px0, py0, pz0, label_text, fontsize=10,
+                color=style.get('color', '#ff7f0e'))
+
     eps = 1e-12
 
     # 生成采样点网格，裁剪到视口范围内
@@ -208,7 +215,7 @@ def _plot_plane(ax, plane, style, xlim=None, ylim=None, zlim=None, label_text=No
         ax.plot_surface(xs_plot, ys_plot, zs_plot,
                         color=color, alpha=alpha,
                         edgecolor=edge_color, linewidth=0.2,
-                        shade=True, antialiased=True, label=label_text)
+                        shade=True, antialiased=True)
     elif abs(B) > eps:
         # 用 y 表示
         xs_2d, zs_2d = np.meshgrid(xs, np.arange(z1, z2 + step, step))
@@ -223,7 +230,7 @@ def _plot_plane(ax, plane, style, xlim=None, ylim=None, zlim=None, label_text=No
         alpha = style.get('alpha', 0.3)
         ax.plot_surface(xs_plot, ys_plot, zs_plot,
                         color=color, alpha=alpha, linewidth=0.2,
-                        shade=True, antialiased=True, label=label_text)
+                        shade=True, antialiased=True)
     elif abs(A) > eps:
         # 用 x 表示
         ys_2d, zs_2d = np.meshgrid(ys, np.arange(z1, z2 + step, step))
@@ -238,7 +245,7 @@ def _plot_plane(ax, plane, style, xlim=None, ylim=None, zlim=None, label_text=No
         alpha = style.get('alpha', 0.3)
         ax.plot_surface(xs_plot, ys_plot, zs_plot,
                         color=color, alpha=alpha, linewidth=0.2,
-                        shade=True, antialiased=True, label=label_text)
+                        shade=True, antialiased=True)
 
 
 # ============================================================
@@ -358,9 +365,12 @@ def _compute_bbox3d(objects):
     for obj, _ in objects:
         pts = _collect_points3d(obj)
         for p in pts:
-            all_x.append(_to_float(p.x))
-            all_y.append(_to_float(p.y))
-            all_z.append(_to_float(p.z))
+            try:
+                all_x.append(_to_float(p.x))
+                all_y.append(_to_float(p.y))
+                all_z.append(_to_float(p.z))
+            except (TypeError, ValueError):
+                continue
 
     if not all_x:
         return None

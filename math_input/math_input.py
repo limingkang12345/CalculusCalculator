@@ -2,7 +2,16 @@ import json
 import os
 from PySide6.QtWidgets import QDialog, QVBoxLayout, QDialogButtonBox, QMessageBox
 from PySide6.QtWebEngineWidgets import QWebEngineView
-from PySide6.QtCore import QUrl, QEventLoop, QCoreApplication
+from PySide6.QtCore import QUrl, QEventLoop, QTimer, QCoreApplication
+
+
+def _warn(parent, text):
+    """以提示框显示转换失败原因（GUI 程序里 print 不可见）。"""
+    box = QMessageBox(parent)
+    box.setWindowTitle(QCoreApplication.translate("math_input", "Sympy 转换失败"))
+    box.setText(str(text))
+    box.setStandardButtons(QMessageBox.StandardButton.Ok)
+    box.exec()
 
 
 class MathLiveDialog(QDialog):
@@ -11,6 +20,9 @@ class MathLiveDialog(QDialog):
     LaTeX 的花括号补全在页面脚本中完成（见 math_input.html 的 normalizeLatex）：
     MathLive 取值时会把单字符参数写成 \\sqrt3、\\frac12 这类省略花括号的形式，
     sympify 无法解析。页面显示与回填都使用补全后的结果。
+
+    toolbar_groups 控制页面工具栏按钮的可见性（'edit' 决定"清空"按钮），
+    show_output 控制 LaTeX 预览行是否显示，zoom 为页面缩放比例。
     """
     def __init__(self, parent=None, title="", initial_text="",
                  toolbar_groups=None, show_output=True, zoom=1.0):
@@ -20,6 +32,8 @@ class MathLiveDialog(QDialog):
         # 缩小对话框尺寸，类似普通提示框
         self.resize(580, 480)   # 宽度适中，高度含键盘
         self._result_latex = ""
+        self._show_output = bool(show_output)
+        self._toolbar_groups = toolbar_groups
 
         layout = QVBoxLayout(self)
         layout.setSpacing(6)
@@ -31,6 +45,12 @@ class MathLiveDialog(QDialog):
         ensure_webengine_ready()
 
         self.webview = QWebEngineView()
+        try:
+            factor = float(zoom)
+        except (TypeError, ValueError):
+            factor = 1.0
+        if factor > 0 and factor != 1.0:
+            self.webview.setZoomFactor(factor)
         # 按当前语言加载公式编辑器页面（zh_CN / en_US）
         try:
             from core.settings import current_language
@@ -52,12 +72,24 @@ class MathLiveDialog(QDialog):
         self.webview.loadFinished.connect(self._on_load_finished)
 
     def _on_load_finished(self):
-        """页面加载完成后设置初始公式"""
+        """页面加载完成后设置初始公式，并按参数裁剪工具栏/预览行。"""
+        steps = []
         if self._initial_text:
             # LaTeX 中的反斜杠必须转义，否则 \sqrt 在 JS 字符串里会被当作转义序列
             # 丢掉反斜杠，MathLive 就会把 \sqrt{3} 显示成 sqrt3
-            js = 'document.getElementById("mf").value = %s;' % json.dumps(self._initial_text)
-            self.webview.page().runJavaScript(js)
+            steps.append('mf.value = %s;' % json.dumps(self._initial_text))
+            steps.append('mf.dispatchEvent(new Event("input", {bubbles: true}));')
+        if not self._show_output:
+            steps.append("var out = document.querySelector('.output');"
+                         "if (out) { out.style.display = 'none'; }")
+        if self._toolbar_groups is not None and 'edit' not in self._toolbar_groups:
+            steps.append("var clearBtn = document.getElementById('clearBtn');"
+                         "if (clearBtn) { clearBtn.style.display = 'none'; }")
+        if not steps:
+            return
+        js = ("(function(){var mf = document.getElementById('mf');"
+              "if (!mf) { return; }" + "".join(steps) + "})();")
+        self.webview.page().runJavaScript(js)
 
     def _on_ok(self):
         """点击确定时获取公式并关闭对话框"""
@@ -68,12 +100,18 @@ class MathLiveDialog(QDialog):
             result[0] = value
             loop.quit()
 
+        timer = QTimer(self)
+        timer.setSingleShot(True)
+        timer.timeout.connect(loop.quit)
+        timer.start(5000)
+
         # mathInputValue() 返回补全花括号后的 LaTeX
         self.webview.page().runJavaScript(
             'window.mathInputValue ? window.mathInputValue() : "";',
             callback
         )
         loop.exec()
+        timer.stop()
         self._result_latex = result[0] if result[0] is not None else ""
         self.accept()
 
@@ -110,7 +148,7 @@ def open_formula_dialog(parent, is_return = False):
             try:
                 return str(sympify('$' + latex_str, {}))
             except Exception as e:
-                QMessageBox(parent=parent, title=QCoreApplication.translate("math_input", f"Sympy 转换失败: {e}"), buttons=QMessageBox.StandardButton.Ok)
+                _warn(parent, e)
                 return latex_str
 
     else:
@@ -120,5 +158,5 @@ def open_formula_dialog(parent, is_return = False):
                 expr = sympify('$' + latex_str, {})
                 parent.setText(str(expr))
             except Exception as e:
-                print(f"SymPy 转换失败: {e}")
+                _warn(parent, e)
                 parent.setText(latex_str)

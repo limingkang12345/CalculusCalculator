@@ -224,7 +224,7 @@ class PythonBridge(QObject):
         if isinstance(value, dict):
             items = [(k, PythonBridge._format_value(v)) for k, v in value.items()]
             parts = ['{}={}'.format(k, t) for k, (t, _) in items]
-            return (r',\ '.join(parts), any(f for _, f in items))
+            return (r',\ '.join(parts), any(flag for _k, (_t, flag) in items))
         if isinstance(value, (list, tuple, set)):
             items = [PythonBridge._format_value(v) for v in value]
             parts = [t for t, _ in items]
@@ -424,7 +424,7 @@ class Blockly(QWidget, Ui_blockly):
 
     def restore_state(self, json_text):
         """从存档恢复积木编辑器内容；页面加载完成后执行。"""
-        self._pending_state = json_text or ''
+        self._pending_state = json_text if json_text is not None else ''
         self._flush_pending_state()
 
     def set_theme(self, theme):
@@ -464,13 +464,24 @@ class Blockly(QWidget, Ui_blockly):
         del _args
         self._page_loaded = True
         self._flush_pending_state()
-
-    def _flush_pending_state(self):
-        if not self._page_loaded or not self._pending_state:
-            return
         try:
-            self.view.page().runJavaScript(
-                'window.loadBlocklyState({});'.format(json.dumps(self._pending_state)))
+            self.view.page().runJavaScript('window.refreshFunctionList();')
         except Exception:
             pass
+
+    def _flush_pending_state(self):
+        if not self._page_loaded or self._pending_state is None:
+            return
+        state = self._pending_state
         self._pending_state = None
+        try:
+            if state:
+                self.view.page().runJavaScript(
+                    'window.loadBlocklyState({});'.format(json.dumps(state)))
+            else:
+                self.view.page().runJavaScript(
+                    '(function(){if(window.workspace){window.workspace.clear();}'
+                    'if(window.setInputValuesFromPython){'
+                    'window.setInputValuesFromPython("{}");}})();')
+        except Exception:
+            pass

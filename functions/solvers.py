@@ -3,6 +3,14 @@ from sympy.abc import x
 from core.sympify import sympify
 
 #该函数由AI生成
+def _as_float(value):
+    if not getattr(value, 'is_number', None):
+        return None
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return None
+
 def _radsimp_safe(expr):
     # 安全应用radsimp，处理Eq、dict等不可直接应用radsimp的对象
     if isinstance(expr, Eq):
@@ -54,7 +62,7 @@ def solve_fangchengzu(eqs, zhuyuan, fs):
     # return:解
     
     result = solve(eqs, zhuyuan)
-    if type(result) == type(list()):
+    if isinstance(result, list):
         return [[Eq(j[0], _radsimp_safe(simplify(j[1]))) for j in zip(zhuyuan, i)] for i in result]
     else:
         return _radsimp_safe(simplify(result))
@@ -124,22 +132,26 @@ def solve_sanjiaoxing(angles, sides, fs):
             angle_val = list(angles.values())[0]
 
             sin_other = other_side * sin(angle_val) / opposite_side
-            if sin_other > 1 + 1e-12:
-                return []
-            if sin_other > 1:
-                sin_other = 1
-            if sin_other < -1e-12:
-                return []
+            sin_value = _as_float(sin_other)
+            if sin_value is not None:
+                if sin_value > 1 + 1e-12:
+                    return []
+                if sin_value > 1:
+                    sin_other = 1
+                if sin_value < -1e-12:
+                    return []
 
             other_angle1 = asin(sin_other)
             other_angle2 = pi - other_angle1
 
             solutions = []
             for other_angle in (other_angle1, other_angle2):
-                if other_angle <= 0 or other_angle >= pi:
+                angle_value = _as_float(other_angle)
+                if angle_value is not None and (angle_value <= 0 or angle_value >= pi):
                     continue
                 third_angle = pi - angle_val - other_angle
-                if third_angle <= 0:
+                third_value = _as_float(third_angle)
+                if third_value is not None and third_value <= 0:
                     continue
                 third_side = opposite_side * sin(third_angle) / sin(angle_val)
 
@@ -156,8 +168,11 @@ def solve_sanjiaoxing(angles, sides, fs):
                 solutions.append([{k: _radsimp_safe(simplify(v)) for k, v in result_angles.items()},
                                   {k: _radsimp_safe(simplify(v)) for k, v in result_sides.items()}])
 
-            if len(solutions) == 2 and abs(solutions[0][0][other_angle_name] - solutions[1][0][other_angle_name]) < 1e-12:
-                solutions = solutions[:1]
+            if len(solutions) == 2:
+                first = _as_float(solutions[0][0][other_angle_name])
+                second = _as_float(solutions[1][0][other_angle_name])
+                if first is not None and second is not None and abs(first - second) < 1e-12:
+                    solutions = solutions[:1]
             return solutions
         else:
             # 已知两边和夹角 (SAS)

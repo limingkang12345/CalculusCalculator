@@ -195,6 +195,8 @@ class MainWindow(QMainWindow):
         self.file_arg = file_arg
         self.fs, self.tabs = {}, {}
         self.tabs_n = [1] * len(ui.tabs_list)
+        self.eqs, self.rels, self.vs, self.ss = {}, {}, {}, {}
+        self.cache = []
         self.set_app_icon()
         self.create_tab(0)
 
@@ -217,8 +219,11 @@ class MainWindow(QMainWindow):
 
     def setup(self):
 
-        self.eqs, self.rels, self.vs, self.ss = {}, {}, {}, {}
-        self.cache = []
+        self.eqs = getattr(self, "eqs", {})
+        self.rels = getattr(self, "rels", {})
+        self.vs = getattr(self, "vs", {})
+        self.ss = getattr(self, "ss", {})
+        self.cache = getattr(self, "cache", [])
 
         self.ui.actionsaveas.triggered.connect(lambda:self._save_file())
         self.ui.actionopen.triggered.connect(lambda:self._open_file())
@@ -475,7 +480,7 @@ class MainWindow(QMainWindow):
         tab_name = getattr(tab_to_close, "_tab_key", None) or self.ui.tabWidget.tabText(index)
         self.ui.tabWidget.removeTab(index)
         tab_to_close.deleteLater()
-        del self.tabs[tab_name]
+        self.tabs.pop(tab_name, None)
         if self.ui.tabWidget.count() == 0 and auto_create:
             self.create_tab(0)
         

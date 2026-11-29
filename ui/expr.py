@@ -1,4 +1,4 @@
-from PySide6.QtWidgets import QLineEdit, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QVBoxLayout, QWidget
 
 from core.webengine import ensure_webengine_ready
 from expr_calculator.expr_viewer import MainWindow as ExprCanvas
@@ -13,12 +13,16 @@ class Expr(QWidget):
         layout.setSpacing(0)
         self.viewer = ExprCanvas()
         layout.addWidget(self.viewer)
-        '''for lineedit in self.viewer.findChildren(QLineEdit):
-            lineedit.actions_wired = True'''
 
     def retranslateUi(self, widget=None):
         del widget
         self.viewer.retranslate()
+
+    def export_state(self):
+        return self.viewer.export_state()
+
+    def import_state(self, state):
+        self.viewer.import_state(state)
 
     def set_theme(self, theme):
         self.viewer.set_theme(theme)

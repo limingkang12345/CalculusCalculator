@@ -9,7 +9,7 @@ class Shezhi(QWidget, Ui_shezhi):
         super(Shezhi, self).__init__(parent)
         del fs  # 设置页不直接使用共享 fs
         self.setupUi(self)
-        self.parent = parent
+        self.main_window = parent
         # 根据当前语言预选单选按钮，避免每次打开都回到默认
         if current_language() == "en_US":
             self.shezhi_yingwen.setChecked(True)
@@ -21,7 +21,7 @@ class Shezhi(QWidget, Ui_shezhi):
         else:
             self.shezhi_qianse.setChecked(True)
         # 恢复上次存档过滤设置（首次使用时所有项全勾选）
-        saved = getattr(self.parent, 'save_filters', None)
+        saved = getattr(self.main_window, 'save_filters', None)
         if saved is not None:
             self._apply_saved_filters(saved)
         self.shezhi_yingyong.clicked.connect(self.on_apply)
@@ -47,13 +47,13 @@ class Shezhi(QWidget, Ui_shezhi):
         lang = "en_US" if self.shezhi_yingwen.isChecked() else "zh_CN"
         # 主题切换
         theme = "dark" if self.shezhi_shense.isChecked() else "light"
-        if self.parent is not None:
-            if hasattr(self.parent, "change_language"):
-                self.parent.change_language(lang)
+        if self.main_window is not None:
+            if hasattr(self.main_window, "change_language"):
+                self.main_window.change_language(lang)
             if theme == "dark":
-                self.parent.dark()
+                self.main_window.dark()
             else:
-                self.parent.light()
+                self.main_window.light()
         from core.settings import save_theme
         save_theme(theme)
 
@@ -63,7 +63,7 @@ class Shezhi(QWidget, Ui_shezhi):
             it = self.shezhi_cundang.item(idx)
             return it is not None and it.checkState() == Qt.Checked
 
-        self.parent.save_filters = {
+        self.main_window.save_filters = {
             "fs":            _checked(0),   # 函数列表
             "eqs":           _checked(1),   # 方程列表（方程组）
             "rels":          _checked(2),   # 不等式列表（不等式组）
@@ -108,9 +108,9 @@ class Shezhi(QWidget, Ui_shezhi):
             return
 
         # 先应用默认界面（语言 + 主题），这会因保存而重新写入设置文件
-        if self.parent is not None and hasattr(self.parent, "change_language"):
-            self.parent.change_language("zh_CN")
-            self.parent.light()
+        if self.main_window is not None and hasattr(self.main_window, "change_language"):
+            self.main_window.change_language("zh_CN")
+            self.main_window.light()
         # 删除刚写入的设置文件，达到“清除”效果
         clear_settings_file()
 

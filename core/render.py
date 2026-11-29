@@ -10,12 +10,13 @@ from io import BytesIO
 import matplotlib.pyplot as plt
 from sympy import latex
 import os
+import weakref
 os.environ['MPLBACKEND'] = 'Agg'   # 强制使用 Agg 后端，避免动态加载其他后端
 
 # 缓存每个 QGraphicsView 的渲染参数及必需对象，用于主题切换后刷新
 # value: (func_name, latex_str, QSvgRenderer)
 # QSvgRenderer 必须缓存以保持其存活 —— QGraphicsSvgItem 仅持有非拥有指针
-_svg_cache = {}
+_svg_cache = weakref.WeakKeyDictionary()
 
 # 支持中文显示的字体列表（按优先级），普通文本（非数学模式）使用这些字体，
 # 避免中文在 SVG 中渲染为方块（tofu）
@@ -78,13 +79,11 @@ def setGraphicsView(n, l, g):
     """
     # 确定当前主题颜色
     text_color = "black"
-    bg_color = "#F8F9FA"
     p = g.parentWidget()
     while p is not None:
         if hasattr(p, 'theme'):
             if p.theme == "dark":
                 text_color = "white"
-                bg_color = "#202124"
             break
         p = p.parentWidget()
 
@@ -96,7 +95,8 @@ def setGraphicsView(n, l, g):
     rc = {
         'text.usetex': False,
         'mathtext.fontset': 'cm',
-        'font.family': 'Microsoft YaHei',
+        'font.family': 'sans-serif',
+        'font.sans-serif': _CJK_FONT_LIST,
         'axes.unicode_minus': False,
         'text.color': text_color,
         'svg.fonttype': 'path',
@@ -112,9 +112,9 @@ def setGraphicsView(n, l, g):
         bbox = txt.get_window_extent(renderer=fig.canvas.get_renderer())
         fig.set_size_inches(bbox.width / fig.dpi, bbox.height / fig.dpi)
 
-    buf = BytesIO()
-    fig.savefig(buf, format='svg', bbox_inches='tight', pad_inches=0.05,
-                transparent=True, facecolor=bg_color, edgecolor='none')
+        buf = BytesIO()
+        fig.savefig(buf, format='svg', bbox_inches='tight', pad_inches=0.05,
+                    transparent=True)
     buf.seek(0)
     svg_data = buf.getvalue().decode('utf-8')
     plt.close(fig)
@@ -180,10 +180,8 @@ def applyPlotTheme(fig, ax, theme='light'):
     fig.patch.set_facecolor(bg)
     ax.set_facecolor(bg)
     ax.tick_params(colors=fg)
-    try:
-        for spine in ax.spines.values():
-            spine.set_color(axis_c)
-    except Exception:
+    from mpl_toolkits.mplot3d import Axes3D
+    if isinstance(ax, Axes3D):
         # 3D 轴没有 spines，改为设置三个坐标轴面板的颜色
         for aname in ('xaxis', 'yaxis', 'zaxis'):
             axi = getattr(ax, aname, None)
@@ -193,6 +191,9 @@ def applyPlotTheme(fig, ax, theme='light'):
                     axi.pane.set_edgecolor(axis_c)
                 except Exception:
                     pass
+    else:
+        for spine in ax.spines.values():
+            spine.set_color(axis_c)
     return bg, fg, grid_c, axis_c
 
 
@@ -202,7 +203,7 @@ def refreshGraphicsView():
         try:
             setGraphicsView(n, l, w)
         except Exception:
-            pass
+            _svg_cache.pop(w, None)
 
 
 def setGraphicsViewTheme(main_class, parent_class):
@@ -259,5 +260,12 @@ def attach_plot_toolbar(layout, canvas, parent, wheel_zoom=False):
     toolbar = NavigationToolbar2QT(canvas, parent)
     layout.addWidget(toolbar)
     if wheel_zoom:
-        canvas.mpl_connect("scroll_event", _wheel_zoom_handler(canvas))
+        previous = getattr(canvas, "_wheel_zoom_cid", None)
+        if previous is not None:
+            try:
+                canvas.mpl_disconnect(previous)
+            except Exception:
+                pass
+        canvas._wheel_zoom_cid = canvas.mpl_connect(
+            "scroll_event", _wheel_zoom_handler(canvas))
     return toolbar

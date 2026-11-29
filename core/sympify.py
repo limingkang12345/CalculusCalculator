@@ -1,4 +1,4 @@
-﻿import re
+import re
 from sympy import sympify as sympify_sympy
 from sympy import Symbol, simplify, radsimp, Basic as SympyBasic
 from sympy.core.sympify import SympifyError
@@ -17,7 +17,7 @@ def _preprocess_func_calls(expr_str, fs):
     func_names = sorted(fs.keys(), key=len, reverse=True)
     result = expr_str
 
-    while True:
+    for _ in range(max(100, len(expr_str))):
         # 查找最左侧的函数调用（使用 \b 避免 sqrt( 中的 t( 被误匹配）
         best_pos = len(result)
         best_func = None
@@ -50,7 +50,9 @@ def _preprocess_func_calls(expr_str, fs):
         body_str = fs[best_func][1]
 
         # 在函数体中将自变量替换为参数值，带 \b 避免部分匹配（如 x0 被误替换）
-        expanded_body = re.sub(r'\b' + re.escape(var_name) + r'\b', f'({arg_str})', body_str)
+        expanded_body = re.sub(
+            r'\b' + re.escape(var_name) + r'\b',
+            lambda _match: '({})'.format(arg_str), body_str)
         replacement = f'({expanded_body})'
         result = result[:best_pos] + replacement + result[end_arg:]
 

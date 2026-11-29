@@ -8,6 +8,7 @@
 import os
 import sys
 import json
+import tempfile
 
 from PySide6.QtCore import QTranslator, QCoreApplication
 
@@ -15,7 +16,7 @@ from PySide6.QtCore import QTranslator, QCoreApplication
 _translator = None
 _current = "zh_CN"
 # 当前主题：'light' / 'dark'，默认浅色
-_theme = "light"
+_theme = None
 
 # 应用版本号（单源）。首次运行时也会写入设置文件，便于检查更新与排查问题。
 APP_VERSION = "2.2.0"
@@ -24,7 +25,7 @@ APP_VERSION = "2.2.0"
 def _qm_dir():
     """定位 .qm 所在目录，兼容开发环境与冻结后环境。"""
     # 开发环境：core/settings.py 的上级目录（项目根）下应有 i18n/
-    here = os.path.dirname(os.path.abspath(__file__))      # .../ui
+    here = os.path.dirname(os.path.abspath(__file__))      # .../core
     pkg_root = os.path.dirname(here)                        # 项目根
     cand = os.path.join(pkg_root, "i18n")
     if os.path.isdir(cand):
@@ -80,17 +81,31 @@ def _read_settings():
 
 
 def _write_settings(data):
-    """把设置字典写入新路径（确保目录存在）。"""
+    """把设置字典写入新路径（确保目录存在）。
+
+    先写同目录临时文件再原子替换：写入中途崩溃或断电时原文件保持完整。
+    """
     p = _settings_path()
+    directory = os.path.dirname(p)
     try:
-        os.makedirs(os.path.dirname(p), exist_ok=True)
+        os.makedirs(directory, exist_ok=True)
     except Exception:
         pass
+    tmp_path = None
     try:
-        with open(p, "w", encoding="utf-8") as f:
+        fd, tmp_path = tempfile.mkstemp(dir=directory, prefix=".settings-", suffix=".tmp")
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
             json.dump(data, f)
+        os.replace(tmp_path, p)
+        tmp_path = None
     except Exception:
         pass
+    finally:
+        if tmp_path and os.path.exists(tmp_path):
+            try:
+                os.remove(tmp_path)
+            except Exception:
+                pass
 
 
 def current_language():
@@ -145,7 +160,14 @@ def save_language(lang):
 
 
 def current_theme():
-    """返回当前主题（'light' / 'dark'）。"""
+    """返回当前主题（'light' / 'dark'）。
+
+    首次调用时才读取持久化值，使设置文件路径在 QApplication 就绪后再解析，
+    避免模块导入时机过早导致路径缓存到错误位置。
+    """
+    global _theme
+    if _theme is None:
+        _theme = load_saved_theme()
     return _theme
 
 
@@ -213,7 +235,3 @@ def clear_settings_file():
             os.remove(p)
     except Exception:
         pass
-
-
-# 模块加载时按已保存的设置同步当前主题，使 current_theme() 反映持久化值
-_theme = load_saved_theme()
