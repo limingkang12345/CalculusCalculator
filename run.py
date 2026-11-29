@@ -5,8 +5,8 @@ import unicodedata
 from contextlib import contextmanager
 
 from PySide6.QtCore import QCoreApplication, QEventLoop, Qt
-from PySide6.QtGui import QColor, QFont, QPainter, QPixmap
-from PySide6.QtWidgets import QApplication, QWidget
+from PySide6.QtGui import QColor, QFont, QIcon, QPainter, QPixmap
+from PySide6.QtWidgets import QApplication, QMessageBox, QWidget
 
 QCoreApplication.setOrganizationName("CalculusCalculator")
 QCoreApplication.setApplicationName("CalculusCalculator")
@@ -128,6 +128,24 @@ def open_file_arg():
     return None
 
 
+def app_icon():
+    """按“可执行文件同级 / 项目根”解析应用图标。
+
+    Windows 任务栏、Alt-Tab 与资源管理器缩略图取的是 QApplication 层级的
+    windowIcon，仅在主窗口上设置并不够，故在创建 app 后统一设置一次。
+    """
+    candidates = []
+    if getattr(sys, 'frozen', False):
+        exe_dir = os.path.dirname(os.path.abspath(sys.executable))
+        candidates.append(os.path.join(exe_dir, 'favicon.ico'))
+    base = os.path.dirname(os.path.abspath(__file__))
+    candidates.append(os.path.join(base, 'favicon.ico'))
+    for path in candidates:
+        if os.path.isfile(path):
+            return QIcon(path)
+    return QIcon()
+
+
 class BootProfiler:
     """启动性能分析：分阶段计时，结束时输出规范化报告。
 
@@ -201,6 +219,7 @@ def main():
     # 2. 创建 QApplication
     with prof.stage("创建 QApplication"):
         app = QApplication(sys.argv)
+        app.setWindowIcon(app_icon())
 
     # 3. 提前并应用语言（在启动画面显示前安装翻译器）
     with prof.stage("应用语言设置"):
@@ -228,8 +247,9 @@ def main():
             from functions.saves import load_from_path
             try:
                 load_from_path(mainWindow, file_arg)
-            except Exception:
-                pass
+            except Exception as exc:
+                QMessageBox.warning(
+                    mainWindow, "警告", "无法加载启动存档：{}".format(exc))
     else:
         boot_step(splash, QCoreApplication.translate("Boot", "正在完成启动…"))
 

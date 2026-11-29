@@ -439,9 +439,14 @@ class Constant(Atom):
 
 
 class NaryOp(Expr):
-    """多参数运算节点，按传入顺序保存参数。"""
+    """多参数运算节点，按传入顺序保存参数。
+
+    swap / replace / insert 会原地修改参数，_key() 随之变化，
+    因此不提供哈希：节点一旦进入 set / dict 就会因内容变更而失联。
+    """
 
     __slots__ = ("_args",)
+    __hash__ = None
 
     min_args = 1
     max_args = None
@@ -2071,6 +2076,8 @@ def from_sympy(expr, ordered: bool = True) -> Expr:
     ordered=False 时沿用传入表达式的参数顺序，配合 evaluate=False 保留输入写法；
     ordered=True 时按 SymPy 的显示顺序排列，用于化简或展开后的结果。
     """
+    if isinstance(expr, (tuple, list)):
+        expr = sympy.Tuple(*expr)
     return _from_sympy(expr, ordered)
 
 
@@ -2088,7 +2095,7 @@ def _from_sympy(expr, ordered: bool) -> Expr:
     name = _CONSTANT_NAMES.get(expr) if isinstance(expr, sympy.Basic) else None
     if name is not None:
         return Constant(name)
-    if expr is sympy.nan:
+    if expr is sympy.nan or isinstance(expr, type(sympy.nan)):
         return Constant("NaN")
     if isinstance(expr, sympy.Eq):
         return Eq(
@@ -2158,6 +2165,15 @@ def _from_sympy(expr, ordered: bool) -> Expr:
         if cls is not None and cls.min_args <= len(args) <= (cls.max_args or len(args)):
             return cls(*args)
         return function(type(expr).__name__, *args)
+    if isinstance(expr, sympy.Basic) and expr.args and not expr.is_Matrix:
+        args = []
+        for item in expr.args:
+            try:
+                args.append(_from_sympy(item, ordered))
+            except Exception as exc:
+                raise TypeError(
+                    f"不支持的 SymPy 类型: {type(expr).__name__}") from exc
+        return function(type(expr).__name__, *args)
     raise TypeError(f"不支持的 SymPy 类型: {type(expr).__name__}")
 
 
@@ -2216,13 +2232,38 @@ def parse_sympy(text: str, symbols=None, evaluate: bool = False):
         local.update(symbols)
     transformations = standard_transformations + (convert_xor, implicit_multiplication_application)
 
+    protected = {}
+
+    def protect(part: str) -> str:
+        def replace(match):
+            name = match.group(0)
+            if name in local:
+                return name
+            key = "__ccsym{}__".format(len(protected))
+            protected[key] = name
+            if match.start() > 0 and part[match.start() - 1].isdigit():
+                return "*" + key
+            return key
+        return re.sub(r"(?<![A-Za-z_])[A-Za-z]+[0-9]+\b", replace, part)
+
     def parse_part(part: str):
         return parse_expr(
-            part,
+            protect(part),
             local_dict=local,
             transformations=transformations,
             evaluate=evaluate,
         )
+
+    def restore(expression):
+        if not protected:
+            return expression
+        if isinstance(expression, (tuple, list)):
+            return type(expression)(restore(item) for item in expression)
+        if isinstance(expression, sympy.Tuple):
+            return sympy.Tuple(*[restore(item) for item in expression.args])
+        mapping = {sympy.Symbol(key): sympy.Symbol(name)
+                   for key, name in protected.items()}
+        return expression.xreplace(mapping)
 
     text = _strip_outer_parens(text)
     index = _find_equation_equal(text)
@@ -2231,12 +2272,12 @@ def parse_sympy(text: str, symbols=None, evaluate: bool = False):
         right_text = text[index + 1:].strip()
         if not left_text or not right_text:
             raise ValueError("方程两侧都不能为空")
-        return sympy.Eq(
+        return restore(sympy.Eq(
             parse_part(left_text),
             parse_part(right_text),
             evaluate=False,
-        )
-    return parse_part(text)
+        ))
+    return restore(parse_part(text))
 
 
 def from_string(text: str, symbols=None, evaluate: bool = False) -> Expr:

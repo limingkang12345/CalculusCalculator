@@ -1,4 +1,4 @@
-﻿from sympy import latex, symbols, solve, Eq
+from sympy import latex, symbols, solve, Eq
 from sympy import simplify, expand, factor, collect, cancel, apart, trigsimp, expand_trig, powsimp, expand_power_exp, expand_log, logcombine, radsimp
 from core.sympify import sympify
 
@@ -40,5 +40,12 @@ def simplifies(in_expr, method, zhuyuan, huanyuan, huanyuanshi, fs):
     elif method == 11:
         return radsimp(logcombine(expr))
     elif method == 12:
+        if not zhuyuan or not huanyuan or not huanyuanshi:
+            raise ValueError("换元需要填写主元、换元符号与换元式")
         expr = sympify(in_expr, fs)
-        return radsimp(expand(expr.subs(symbols(zhuyuan), solve(Eq(symbols(huanyuan, positive = True), sympify(huanyuanshi, fs)), symbols(zhuyuan))[0])))
+        solutions = solve(
+            Eq(symbols(huanyuan, positive=True), sympify(huanyuanshi, fs)),
+            symbols(zhuyuan))
+        if not solutions:
+            raise ValueError("换元式无解，请检查主元与换元符号")
+        return radsimp(expand(expr.subs(symbols(zhuyuan), solutions[0])))

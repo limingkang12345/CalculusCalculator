@@ -1,4 +1,4 @@
-﻿from sympy import integrate, radsimp
+from sympy import integrate, radsimp
 from core.sympify import sympify
 
 
@@ -14,5 +14,6 @@ def integral(f, v, fs, a = None, b = None):
     # 空字符串或 None 都视为"未指定上下限"（不定积分），避免把空串 sympify 成空符号。
     if not a and not b:
         return radsimp(integrate(sympify(f, fs), sympify(v, fs)))
-    else:
-        return radsimp(integrate(sympify(f, fs), (sympify(v, fs), sympify(a, fs), sympify(b, fs))))
+    if not a or not b:
+        raise ValueError("定积分需要同时提供上下限")
+    return radsimp(integrate(sympify(f, fs), (sympify(v, fs), sympify(a, fs), sympify(b, fs))))

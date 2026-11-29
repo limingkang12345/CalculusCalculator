@@ -300,12 +300,24 @@ def circle_tangent_lines(center, radius, point, fs):
 # 三角形相关运算
 # ============================================================
 
+def _triangle(p1, p2, p3):
+    """构造三角形对象；三点共线时 SymPy 会把 Triangle 降级为 Segment2D。
+
+    退化三角形没有外心/内心/垂心等属性，此处显式拒绝并给出明确原因，
+    避免调用方访问属性时抛 AttributeError。
+    """
+    tri = Triangle(p1, p2, p3)
+    if not isinstance(tri, Triangle):
+        raise ValueError("三点共线，无法构成三角形")
+    return tri
+
+
 def triangle_area(p1, p2, p3):
     """求三角形面积
     p1,p2,p3(Point): 顶点
     return: 面积
     """
-    return radsimp(Triangle(p1, p2, p3).area)
+    return radsimp(_triangle(p1, p2, p3).area)
 
 
 def triangle_perimeter(p1, p2, p3):
@@ -313,7 +325,7 @@ def triangle_perimeter(p1, p2, p3):
     p1,p2,p3(Point): 顶点
     return: 周长
     """
-    return radsimp(Triangle(p1, p2, p3).perimeter)
+    return radsimp(_triangle(p1, p2, p3).perimeter)
 
 
 def triangle_circumcenter(p1, p2, p3):
@@ -321,7 +333,7 @@ def triangle_circumcenter(p1, p2, p3):
     p1,p2,p3(Point): 顶点
     return: (x, y) 元组
     """
-    tri = Triangle(p1, p2, p3)
+    tri = _triangle(p1, p2, p3)
     c = tri.circumcircle
     return (radsimp(c.center.x), radsimp(c.center.y))
 
@@ -331,7 +343,7 @@ def triangle_circumradius(p1, p2, p3):
     p1,p2,p3(Point): 顶点
     return: 半径
     """
-    tri = Triangle(p1, p2, p3)
+    tri = _triangle(p1, p2, p3)
     return radsimp(tri.circumcircle.radius)
 
 
@@ -340,7 +352,7 @@ def triangle_incenter(p1, p2, p3):
     p1,p2,p3(Point): 顶点
     return: (x, y) 元组
     """
-    tri = Triangle(p1, p2, p3)
+    tri = _triangle(p1, p2, p3)
     i = tri.incenter
     return (radsimp(i.x), radsimp(i.y))
 
@@ -350,7 +362,7 @@ def triangle_inradius(p1, p2, p3):
     p1,p2,p3(Point): 顶点
     return: 半径
     """
-    return radsimp(Triangle(p1, p2, p3).inradius)
+    return radsimp(_triangle(p1, p2, p3).inradius)
 
 
 def triangle_centroid(p1, p2, p3):
@@ -358,7 +370,7 @@ def triangle_centroid(p1, p2, p3):
     p1,p2,p3(Point): 顶点
     return: (x, y) 元组
     """
-    ct = Triangle(p1, p2, p3).centroid
+    ct = _triangle(p1, p2, p3).centroid
     return (radsimp(ct.x), radsimp(ct.y))
 
 
@@ -367,7 +379,7 @@ def triangle_orthocenter(p1, p2, p3):
     p1,p2,p3(Point): 顶点
     return: (x, y) 元组
     """
-    o = Triangle(p1, p2, p3).orthocenter
+    o = _triangle(p1, p2, p3).orthocenter
     return (radsimp(o.x), radsimp(o.y))
 
 
@@ -376,7 +388,7 @@ def triangle_is_right(p1, p2, p3):
     p1,p2,p3(Point): 顶点
     return: bool
     """
-    return Triangle(p1, p2, p3).is_right()
+    return _triangle(p1, p2, p3).is_right()
 
 
 def triangle_is_isosceles(p1, p2, p3):
@@ -384,7 +396,7 @@ def triangle_is_isosceles(p1, p2, p3):
     p1,p2,p3(Point): 顶点
     return: bool
     """
-    return Triangle(p1, p2, p3).is_isosceles()
+    return _triangle(p1, p2, p3).is_isosceles()
 
 
 def triangle_is_equilateral(p1, p2, p3):
@@ -392,7 +404,7 @@ def triangle_is_equilateral(p1, p2, p3):
     p1,p2,p3(Point): 顶点
     return: bool
     """
-    return Triangle(p1, p2, p3).is_equilateral()
+    return _triangle(p1, p2, p3).is_equilateral()
 
 
 # ============================================================
@@ -705,6 +717,8 @@ def vector_angle(v1_dx, v1_dy, v2_dx, v2_dy, fs):
     dot = a1 * b1 + a2 * b2
     mag1 = sqrt(a1**2 + a2**2)
     mag2 = sqrt(b1**2 + b2**2)
+    if mag1.is_zero or mag2.is_zero:
+        raise ValueError("零向量没有方向，无法求夹角")
     return radsimp(acos(dot / (mag1 * mag2)))
 
 

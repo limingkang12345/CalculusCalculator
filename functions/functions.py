@@ -1,4 +1,4 @@
-﻿from sympy import diff, solveset, Rel, symbols, maximum, minimum, Interval, Intersection, oo, imageset, Lambda, periodicity, simplify, radsimp
+from sympy import diff, solveset, Rel, symbols, maximum, minimum, Interval, Intersection, oo, imageset, Lambda, periodicity, simplify, radsimp
 from sympy.calculus.util import function_range
 from core.sympify import sympify
 
@@ -58,14 +58,12 @@ def period(f, s, d, arg, fs):
     p = periodicity(sympify(f, fs), symbols(s))
 
     try:
-        if sympify(d, fs).sup == oo:
+        domain = sympify(d, fs)
+        if domain.inf == -oo or domain.sup == oo:
             return p if p is not None else "该函数无周期"
-        elif sympify(d, fs).sup != oo and sympify(d, fs) == -oo:
-            return -p if p is not None else "该函数无周期"
-        else:
-            return "该函数无周期"
-    except:
-        return "该函数无周期"
+    except Exception:
+        pass
+    return "该函数无周期"
 
 def mvalues(f, s, d, is_max, fs):
     # 求出给定函数的最值
