@@ -32,6 +32,7 @@ from PySide6.QtWidgets import (
     QPushButton,
     QRadioButton,
     QSizePolicy,
+    QSlider,
     QSplitter,
     QStyle,
     QSpinBox,
@@ -43,6 +44,8 @@ from PySide6.QtWidgets import (
 from PySide6.QtWebEngineWidgets import QWebEngineView
 from PySide6.QtWebChannel import QWebChannel
 
+from expr_calculator.conic import Conic, Line
+from expr_calculator.conic_actions import ACTIONS as CONIC_ACTIONS, CONIC_KEYS, INTENT_ORDER
 from expr_calculator.expr_tree import Add, Div, Eq, Expr, Integer, LatexPrinter, Mul, Point, Pow, Rational, Symbol, from_sympy, parse_sympy
 from expr_calculator.workflow_graph import WorkflowView, build_flow_data
 
@@ -50,6 +53,103 @@ BASE_DIR = Path(__file__).resolve().parent
 MATHJAX_FILE = BASE_DIR.parent / "mathjax" / "es5" / "tex-svg.js"
 
 CTX = "expr_calculator"
+
+_INTERSECTION_SYMBOLS = {"x1", "y1", "x2", "y2"}
+_ROLE_LABELS = {"point": "点", "line": "直线", "curve": "曲线",
+                "equation": "方程", "expression": "表达式"}
+_CONIC_LABELS = {"ellipse": "椭圆", "hyperbola": "双曲线", "parabola": "抛物线",
+                 "circle": "圆", "quadratic": "二次曲线"}
+
+
+_ROLE_TEXT_LIMIT = 240
+
+
+def _card_role(tree) -> str:
+    if isinstance(tree, Point) or isinstance(tree, tuple) or isinstance(tree, sympy.Tuple):
+        return "point"
+    text = str(tree)
+    if len(text) > _ROLE_TEXT_LIMIT:
+        return "equation" if isinstance(tree, Eq) else "expression"
+    try:
+        Line.from_text(text)
+        return "line"
+    except Exception:
+        pass
+    try:
+        Conic.from_text(text)
+        return "curve"
+    except Exception:
+        pass
+    if isinstance(tree, Eq):
+        return "equation"
+    return "expression"
+
+
+def _conic_label(tree) -> str:
+    try:
+        return _CONIC_LABELS.get(Conic.from_text(str(tree)).kind, "")
+    except Exception:
+        return ""
+
+
+def _tree_symbols(tree) -> set:
+    try:
+        expression = tree.to_sympy() if hasattr(tree, "to_sympy") else tree
+        return {item.name for item in sympy.sympify(expression).free_symbols}
+    except Exception:
+        return set()
+
+
+def _expression_symbols(item) -> set:
+    return _tree_symbols(item.tree) - _INTERSECTION_SYMBOLS
+
+
+def _shared_symbols(items) -> list:
+    names = None
+    for item in items:
+        current = _tree_symbols(item.tree) - _INTERSECTION_SYMBOLS
+        names = current if names is None else names & current
+    return sorted(names or [])
+
+
+def _has_free_parameters(tree) -> bool:
+    try:
+        expression = tree.to_sympy() if hasattr(tree, "to_sympy") else tree
+        symbols = sympy.sympify(expression).free_symbols
+    except Exception:
+        return False
+    return bool(symbols - {sympy.Symbol("x"), sympy.Symbol("y")})
+
+
+def _gate_role(role: str) -> str:
+    return "expression" if role == "equation" else role
+
+
+_INTENT_RANK = {intent: index for index, intent in enumerate(INTENT_ORDER)}
+
+
+def _sort_actions(actions: list) -> list:
+    order = {_t(intent): index for index, intent in enumerate(INTENT_ORDER)}
+    return sorted(actions, key=lambda entry: order.get(entry.get("group", ""), len(order)))
+
+
+def _is_coordinate_card(tree) -> bool:
+    if not isinstance(tree, Eq):
+        return False
+    try:
+        expression = tree.to_sympy()
+    except Exception:
+        return False
+    return expression.lhs in (sympy.Symbol("x"), sympy.Symbol("y"))
+
+
+def _has_intersection_symbols(tree) -> bool:
+    try:
+        expression = tree.to_sympy() if hasattr(tree, "to_sympy") else tree
+        symbols = sympy.sympify(expression).free_symbols
+    except Exception:
+        return False
+    return bool({item.name for item in symbols} & _INTERSECTION_SYMBOLS)
 
 
 def _t(text: str) -> str:
@@ -130,6 +230,13 @@ QPushButton#history {
 QPushButton#history:hover {background: @btn-hover@;}
 QPushButton#history:pressed {background: @btn-pressed@;}
 QPushButton#history:disabled {color: @disabled@; background: @bg@;}
+QPushButton#toolAction {
+    border: 1px solid @btn-border@; border-radius: 6px;
+    padding: 3px 10px; background: @bg@; color: @ink@;
+    font-size: 12px; text-align: left;
+}
+QPushButton#toolAction:hover {background: @btn-hover@;}
+QPushButton#toolAction:disabled {color: @disabled@;}
 QPushButton#equation, QPushButton#geometry {
     border: 1px solid @btn-border@; border-radius: 6px;
     padding: 2px 12px; background: @bg@; color: @accent@;
@@ -220,7 +327,7 @@ def _display_color(color: str, theme=None) -> str:
 
 def _page_texts() -> dict:
     return {
-        "empty_hint": _t("在上方输入表达式，按回车或点击“添加”\n可向画布添加多个表达式；拖拽左上角红圈移动。"),
+        "empty_hint": _t("点击右下角「＋」添加对象；拖动卡片左上角红圈可移动。"),
         "size_label": _t("字号"),
         "node_handle_title": _t("拖拽选中节点"),
         "transform_title": _t("变形选中节点"),
@@ -240,13 +347,22 @@ def _page_texts() -> dict:
         "collapse_title": _t("折叠或展开这张卡片"),
         "expand_card": _t("展开"),
         "collapse_card": _t("折叠"),
-        "vieta_menu": _t("韦达代入…"),
-        "fixed_menu": _t("含参定点…"),
-        "factor_menu": _t("因式分解"),
         "storage_title": _t("存储区"),
         "storage_hint": _t("点击表达式加入右侧计算区"),
+        "storage_filter": _t("过滤存储区"),
         "store_button": _t("存储"),
         "add_title": _t("添加对象"),
+        "pick_title": _t("多选（Shift+单击）"),
+        "selection_head": _t("对已选 {count} 张卡"),
+        "pick_add": _t("多选加入"),
+        "pick_remove": _t("取消多选"),
+        "check_ok": _t("已通过数值校验"),
+        "check_bad": _t("校验未通过，请检查前提"),
+        "guard_title": _t("成立前提：{text}"),
+        "big_formula": _t("公式较大，已关闭节点级交互（可只看结果或折叠该卡）"),
+        "more_actions": _t("更多（还有 {count} 项）"),
+        "fold_group": _t("折叠同组中间步骤"),
+        "expand_group": _t("展开同组"),
     }
 
 
@@ -269,6 +385,7 @@ def page_html(template: str, theme=None) -> str:
     page = page.replace("@@ADD_TITLE@@", html_lib.escape(texts["add_title"]))
     page = page.replace("@@STORAGE_TITLE@@", html_lib.escape(texts["storage_title"]))
     page = page.replace("@@STORAGE_HINT@@", html_lib.escape(texts["storage_hint"]))
+    page = page.replace("@@STORAGE_FILTER@@", html_lib.escape(texts["storage_filter"]))
     page = page.replace("@@STORE_BUTTON@@", html_lib.escape(texts["store_button"]))
     page = page.replace("@@TITLE_PLACEHOLDER@@", _css_text(texts["title_placeholder"]))
     page = page.replace("@@EMPTY_HINT@@", _html_text(texts["empty_hint"]))
@@ -307,6 +424,12 @@ PAGE = """<!DOCTYPE html>
   }
   #storage-title {font-weight: 600; font-size: 13px;}
   #storage-hint {color: var(--hint); font-size: 11px; margin-top: 2px;}
+  #storage-filter {
+    margin-top: 6px; width: 100%; box-sizing: border-box;
+    padding: 4px 8px; border: 1px solid var(--grid); border-radius: 6px;
+    background: var(--bg); color: var(--ink);
+    font: 12px "Microsoft YaHei", sans-serif;
+  }
   #storage-list {display: flex; flex-direction: column; gap: 6px;}
   .storage-item {
     padding: 6px 8px; border-radius: 8px; border: 1px solid var(--card-border);
@@ -355,6 +478,14 @@ PAGE = """<!DOCTYPE html>
     pointer-events: none;
   }
   .math-item.collapsed .card-origin {display: none;}
+  .card-guard {
+    position: absolute; left: 14px; right: 92px; bottom: 24px;
+    font: 10px/1.4 "Microsoft YaHei", sans-serif; color: var(--hint);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    pointer-events: none;
+  }
+  .math-item.collapsed .card-guard {display: none;}
+  .card-note.failed {color: var(--danger); border-color: var(--danger);}
   .math-item.dragging {
     box-shadow: var(--card-shadow-drag);
     border-color: var(--muted);
@@ -461,16 +592,6 @@ PAGE = """<!DOCTYPE html>
   g[id*="__l2-"] {color: var(--l2);}
   g[id*="__l3-"] {color: var(--l3);}
   g[id*="__l"] {cursor: pointer;}
-  #toolbar {
-    position: fixed; top: 10px; right: 14px; z-index: 15;
-    display: flex; align-items: center; gap: 8px;
-    padding: 4px 12px; border-radius: 999px;
-    background: var(--toolbar-bg);
-    border: 1px solid var(--btn-border); box-shadow: var(--card-shadow);
-    font: 12px "Microsoft YaHei", sans-serif; color: var(--muted);
-    user-select: none;
-  }
-  #size-slider {width: 120px; accent-color: var(--accent);}
   #selection-box {
     position: fixed; display: none; pointer-events: none; z-index: 20;
     border: 1.5px dashed var(--accent); border-radius: 6px;
@@ -533,6 +654,26 @@ PAGE = """<!DOCTYPE html>
   }
   #card-menu button:hover {background: var(--btn-hover-bg);}
   #card-menu .sep {height: 1px; margin: 4px 2px; background: var(--grid);}
+  #card-menu .menu-head {
+    padding: 3px 10px 2px; color: var(--hint);
+    font: 11px "Microsoft YaHei", sans-serif; white-space: nowrap;
+  }
+  #card-menu button.disabled {opacity: .45; cursor: default;}
+  #card-menu button.disabled:hover {background: transparent;}
+  .card-pick {
+    position: absolute; left: -11px; top: 14px;
+    width: 18px; height: 18px; border-radius: 50%;
+    border: 1.5px solid var(--muted); background: var(--handle-bg);
+    color: var(--accent); font: 11px/15px "Microsoft YaHei", sans-serif;
+    text-align: center; cursor: pointer; z-index: 10;
+    opacity: 0; transition: opacity 0.12s;
+  }
+  .math-item:hover .card-pick {opacity: .6;}
+  .card-pick:hover {opacity: 1; border-color: var(--accent);}
+  .math-item.picked {border-color: var(--accent); border-style: dashed;}
+  .math-item.picked .card-pick {
+    opacity: 1; background: var(--accent-soft); border-color: var(--accent);
+  }
 </style>
 <style id="scrollbar-theme"></style>
 </head>
@@ -541,6 +682,7 @@ PAGE = """<!DOCTYPE html>
   <div id="storage-head">
     <div id="storage-title">@@STORAGE_TITLE@@</div>
     <div id="storage-hint">@@STORAGE_HINT@@</div>
+    <input id="storage-filter" type="text" placeholder="@@STORAGE_FILTER@@">
   </div>
   <div id="storage-list"></div>
 </div>
@@ -549,11 +691,6 @@ PAGE = """<!DOCTYPE html>
   <div id="canvas">
     <div id="empty-hint">@@EMPTY_HINT@@</div>
   </div>
-</div>
-<div id="toolbar">
-  <span id="size-label">@@SIZE_LABEL@@</span>
-  <input id="size-slider" type="range" min="24" max="96" step="2" value="42">
-  <span id="size-value">42px</span>
 </div>
 <div id="selection-box"></div>
 <div id="selection-tag"></div>
@@ -576,6 +713,8 @@ function nodeTag(meta) {
 
 let nodeMeta = {};
 let selectedId = null;
+let picked = new Set();
+let selectionActions = [];
 let hoverNode = null;
 let hoverRect = null;
 let actionTarget = null;
@@ -583,6 +722,14 @@ let dragState = null;
 let nodeDrag = null;
 let suppressClickUntil = 0;
 let typesetQueue = Promise.resolve();
+
+function filterStorage() {
+  const box = document.getElementById('storage-filter');
+  const keyword = ((box && box.value) || '').trim();
+  document.querySelectorAll('.storage-item').forEach(function (row) {
+    row.style.display = (!keyword || row.textContent.indexOf(keyword) >= 0) ? '' : 'none';
+  });
+}
 
 function setStorage(items) {
   const list = document.getElementById('storage-list');
@@ -599,6 +746,7 @@ function setStorage(items) {
     });
     list.appendChild(row);
   });
+  filterStorage();
   if (items && items.length) {
     MathJax.startup.promise.then(function () {
       return MathJax.typesetPromise([list]);
@@ -655,8 +803,22 @@ function clearSelection(notify) {
   }
 }
 
+const MAX_HIT_NODES = 140;
+
+function isBigFormula(item) {
+  if (!item) return false;
+  if (item.dataset.bigFormula === undefined) {
+    const svg = item.querySelector('svg');
+    const count = svg ? svg.querySelectorAll('g[id]').length : 0;
+    item.dataset.bigFormula = count > MAX_HIT_NODES ? '1' : '0';
+    if (count > MAX_HIT_NODES) item.title = T.big_formula;
+  }
+  return item.dataset.bigFormula === '1';
+}
+
 function installHitAreas(item) {
   if (item.classList.contains('collapsed')) return;
+  if (isBigFormula(item)) return;
   const svg = item.querySelector('svg');
   if (!svg) return;
   const viewBox = svg.viewBox.baseVal;
@@ -788,6 +950,7 @@ function actionForMo(mo) {
 
 function installActionAreas(item) {
   if (item.classList.contains('collapsed')) return;
+  if (isBigFormula(item)) return;
   const layer = item.querySelector('.action-layer');
   if (!layer) return;
   layer.textContent = '';
@@ -1180,25 +1343,59 @@ function createItemElement(data) {
   });
   actions.append(copyButton, storeButton, deleteButton, collapseButton);
 
+  item.dataset.groupSize = (typeof data.group_size === 'number') ? String(data.group_size) : '1';
   item.dataset.source = data.latex || '';
   item.dataset.plain = data.plain || '';
   const origin = document.createElement('div');
   origin.className = 'card-origin';
   origin.textContent = (data.ref ? '#' + data.ref : '')
     + (data.origin ? '  ' + data.origin : '');
+  origin.title = origin.textContent;
   item.append(handle, title, content, layer, origin);
-  if (data.note) {
+  const checkMark = data.check === 'ok' ? '✓' : (data.check === 'bad' ? '⚠' : '');
+  const noteText = [checkMark, data.note || ''].filter(Boolean).join(' ');
+  if (noteText) {
     const note = document.createElement('div');
     note.className = 'card-note';
-    note.textContent = data.note;
+    note.textContent = noteText;
+    if (checkMark) {
+      note.title = data.check === 'ok' ? T.check_ok : T.check_bad;
+      if (data.check === 'bad') note.classList.add('failed');
+    }
     item.appendChild(note);
   }
+  const guards = Array.isArray(data.guards) ? data.guards : [];
+  if (guards.length) {
+    const guard = document.createElement('div');
+    guard.className = 'card-guard';
+    guard.textContent = guards.join('，');
+    guard.title = T.guard_title.replace('{text}', guards.join('；'));
+    item.appendChild(guard);
+  }
   item.appendChild(actions);
+  const pick = document.createElement('div');
+  pick.className = 'card-pick';
+  pick.title = T.pick_title;
+  pick.addEventListener('click', function (event) {
+    event.preventDefault();
+    event.stopPropagation();
+    togglePick(item.dataset.id);
+  });
+  item.appendChild(pick);
+  item._actions = data.actions || [];
+  item.dataset.caption = data.caption || '';
   if (data.collapsed) setCollapsed(item, true);
   item.addEventListener('click', function (event) {
     if (Date.now() < suppressClickUntil) return;
     if (event.target.closest('g[id]')) return;
-    if (event.target.closest('.card-button, .card-title, .drag-handle, .title-input')) return;
+    if (event.target.closest('.card-button, .card-title, .drag-handle, .title-input, .card-pick')) return;
+    if (event.shiftKey) {
+      togglePick(item.dataset.id);
+    } else {
+      picked.clear();
+      picked.add(item.dataset.id);
+      syncPicked();
+    }
     if (window.bridge && window.bridge.selectCard) {
       try { window.bridge.selectCard(item.dataset.id); } catch (err) {}
     }
@@ -1261,7 +1458,7 @@ function focusItem(itemId) {
   if (ir.top < wr.top) wrap.scrollTop -= wr.top - ir.top + 16;
 }
 
-function setItemMeta(itemId, ref, group, color, origin) {
+function setItemMeta(itemId, ref, group, color, origin, groupSize) {
   const item = canvas.querySelector('.math-item[data-id="' + itemId + '"]');
   if (!item) return;
   item.dataset.group = group || '';
@@ -1270,8 +1467,16 @@ function setItemMeta(itemId, ref, group, color, origin) {
   const target = item.querySelector('.card-origin');
   if (target) {
     target.textContent = (ref ? '#' + ref : '') + (origin ? '  ' + origin : '');
+    target.title = target.textContent;
   }
+  if (typeof groupSize === 'number') item.dataset.groupSize = String(groupSize);
   if (activeGroup) highlightGroup(activeGroup);
+}
+
+function setCollapsedById(itemId, collapsed) {
+  const item = document.querySelector('.math-item[data-id="' + itemId + '"]');
+  if (!item) return;
+  setCollapsed(item, !!collapsed);
 }
 
 function setCollapsed(item, collapsed) {
@@ -1415,9 +1620,12 @@ function clearCanvas() {
   clearSelection(false);
   setHover(null);
   hideBadge();
+  picked.clear();
+  selectionActions = [];
   canvas.querySelectorAll('.math-item').forEach(function (item) { item.remove(); });
   nodeMeta = {};
   updateEmptyHint();
+  syncPicked();
 }
 
 function removeItem(itemId) {
@@ -1428,6 +1636,7 @@ function removeItem(itemId) {
   if (selectedId && selectedId.indexOf(itemId + '__') === 0) clearSelection(false);
   unregisterMeta(itemId);
   item.remove();
+  if (picked.delete(itemId)) syncPicked();
   updateEmptyHint();
 }
 
@@ -1562,6 +1771,7 @@ document.addEventListener('click', function (event) {
   if (group) {
     selectNode(group);
   } else if (!(target && target.closest && target.closest('.math-item'))) {
+    clearPicked();
     clearSelection(true);
   }
 });
@@ -1614,6 +1824,9 @@ nodeHandle.addEventListener('pointerup', endNodeDrag);
 nodeHandle.addEventListener('pointercancel', endNodeDrag);
 nodeHandle.addEventListener('click', function (event) { event.stopPropagation(); });
 
+const storageFilter = document.getElementById('storage-filter');
+if (storageFilter) storageFilter.addEventListener('input', filterStorage);
+
 function setupBridge() {
   if (window.QWebChannel && window.qt && qt.webChannelTransport) {
     new QWebChannel(qt.webChannelTransport, function (channel) {
@@ -1633,14 +1846,11 @@ function refreshHitAreas() {
   if (selectedId) selectById(selectedId);
 }
 
-const sizeSlider = document.getElementById('size-slider');
-const sizeValue = document.getElementById('size-value');
-sizeSlider.addEventListener('input', function () {
-  const px = Number(sizeSlider.value);
-  sizeValue.textContent = px + 'px';
-  canvas.style.fontSize = px + 'px';
+function setFontSize(px) {
+  const value = Math.max(24, Math.min(96, Number(px) || 42));
+  canvas.style.fontSize = value + 'px';
   refreshHitAreas();
-});
+}
 
 setupBridge();
 applyScrollbarTheme();
@@ -1700,44 +1910,154 @@ function hideCardMenu() {
   if (menu) menu.style.display = 'none';
 }
 
-function openCardMenu(itemId, clientX, clientY) {
-  const menu = document.getElementById('card-menu');
+function syncPicked() {
+  canvas.querySelectorAll('.math-item').forEach(function (el) {
+    const active = picked.size >= 2 && picked.has(el.dataset.id);
+    el.classList.toggle('picked', active);
+    const marker = el.querySelector('.card-pick');
+    if (marker) marker.textContent = active ? '✓' : '';
+  });
+  if (window.bridge && window.bridge.setPicked) {
+    try { window.bridge.setPicked(JSON.stringify(Array.from(picked))); } catch (err) {}
+  }
+}
+
+function togglePick(itemId) {
+  if (!itemId) return;
+  if (picked.has(itemId)) picked.delete(itemId); else picked.add(itemId);
+  syncPicked();
+}
+
+function clearPicked() {
+  if (picked.size === 0) return;
+  picked.clear();
+  syncPicked();
+}
+
+function setSelection(actions) {
+  selectionActions = Array.isArray(actions) ? actions : [];
+}
+
+function setCardMeta(itemId, caption, actions) {
   const item = document.querySelector('.math-item[data-id="' + itemId + '"]');
-  if (!menu || !item) return;
-  menu.innerHTML = '';
-  const add = function (label, action, danger) {
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.textContent = label;
-    if (danger) button.style.color = 'var(--danger)';
+  if (!item) return;
+  item.dataset.caption = caption || '';
+  item._actions = actions || [];
+}
+
+function menuHead(text) {
+  const head = document.createElement('div');
+  head.className = 'menu-head';
+  head.textContent = text;
+  return head;
+}
+
+function menuSeparator() {
+  const sep = document.createElement('div');
+  sep.className = 'sep';
+  return sep;
+}
+
+function menuButton(label, action, options) {
+  const opts = options || {};
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.textContent = (opts.disabled && opts.reason) ? label + '（' + opts.reason + '）' : label;
+  if (opts.disabled) {
+    button.classList.add('disabled');
+    button.title = opts.reason || '';
+  } else {
     button.addEventListener('click', function (event) {
       event.preventDefault();
       event.stopPropagation();
       hideCardMenu();
       action();
     });
-    menu.appendChild(button);
-  };
-  add(T.vieta_menu, function () {
-    if (window.bridge && window.bridge.vieta) window.bridge.vieta(itemId);
+  }
+  if (opts.hint && !opts.disabled) button.title = opts.hint;
+  if (opts.danger) button.style.color = 'var(--danger)';
+  return button;
+}
+
+function runAction(key, ids) {
+  if (!key) return;
+  if (window.bridge && window.bridge.runAction) {
+    try { window.bridge.runAction(key, JSON.stringify(ids || [])); } catch (err) {}
+  }
+}
+
+const ACTION_LIMIT = 12;
+const ACTION_GROUP_LIMIT = 6;
+
+function appendActionGroups(menu, actions, itemId, clientX, clientY, expanded) {
+  const visible = [];
+  const perGroup = {};
+  actions.forEach(function (entry) {
+    if (expanded) { visible.push(entry); return; }
+    const group = entry.group || '';
+    perGroup[group] = (perGroup[group] || 0) + 1;
+    if (visible.length >= ACTION_LIMIT) return;
+    if (perGroup[group] > ACTION_GROUP_LIMIT) return;
+    visible.push(entry);
   });
-  add(T.fixed_menu, function () {
-    if (window.bridge && window.bridge.fixedPoint) window.bridge.fixedPoint(itemId);
+  let currentGroup = null;
+  visible.forEach(function (entry) {
+    if (entry.group !== currentGroup) {
+      currentGroup = entry.group;
+      menu.appendChild(menuHead(currentGroup || ''));
+    }
+    menu.appendChild(menuButton(entry.label, function () { runAction(entry.key, [itemId]); },
+      {disabled: !entry.enabled, reason: entry.reason, hint: entry.hint}));
   });
-  add(T.factor_menu, function () {
-    if (window.bridge && window.bridge.factor) window.bridge.factor(itemId);
-  });
-  const sep = document.createElement('div');
-  sep.className = 'sep';
-  menu.appendChild(sep);
-  add(T.copy, function () {
-    if (window.bridge && window.bridge.copyItem) window.bridge.copyItem(itemId);
-  });
-  add(item.classList.contains('collapsed') ? T.expand_card : T.collapse_card,
-      function () { toggleCollapse(item); });
-  add(T.delete, function () {
-    if (window.bridge && window.bridge.deleteItem) window.bridge.deleteItem(itemId);
-  }, true);
+  const hidden = actions.length - visible.length;
+  if (hidden > 0) {
+    menu.appendChild(menuButton(T.more_actions.replace('{count}', String(hidden)), function () {
+      openCardMenu(itemId, clientX, clientY, true);
+    }));
+  }
+}
+
+function openCardMenu(itemId, clientX, clientY, expanded) {
+  const menu = document.getElementById('card-menu');
+  const item = document.querySelector('.math-item[data-id="' + itemId + '"]');
+  if (!menu || !item) return;
+  menu.innerHTML = '';
+  const multi = picked.size >= 2 && picked.has(itemId) && (selectionActions || []).length > 0;
+  if (multi) {
+    menu.appendChild(menuHead(T.selection_head.replace('{count}', String(picked.size))));
+    const ids = Array.from(picked);
+    (selectionActions || []).forEach(function (entry) {
+      menu.appendChild(menuButton(entry.label, function () { runAction(entry.key, ids); },
+        {disabled: !entry.enabled, reason: entry.reason}));
+    });
+  } else {
+    if (item.dataset.caption) menu.appendChild(menuHead(item.dataset.caption));
+    appendActionGroups(menu, item._actions || [], itemId, clientX, clientY, false);
+  }
+  menu.appendChild(menuSeparator());
+  menu.appendChild(menuButton(T.copy, function () {
+    if (window.bridge && window.bridge.copyItem) {
+      try { window.bridge.copyItem(itemId); } catch (err) {}
+    }
+  }));
+  menu.appendChild(menuButton(picked.has(itemId) ? T.pick_remove : T.pick_add, function () {
+    togglePick(itemId);
+  }));
+  if (Number(item.dataset.groupSize) > 1) {
+    menu.appendChild(menuButton(T.fold_group, function () {
+      runAction('collapse_group', [itemId]);
+    }));
+    menu.appendChild(menuButton(T.expand_group, function () {
+      runAction('expand_group', [itemId]);
+    }));
+  }
+  menu.appendChild(menuButton(item.classList.contains('collapsed') ? T.expand_card : T.collapse_card,
+    function () { toggleCollapse(item); }));
+  menu.appendChild(menuButton(T.delete, function () {
+    if (window.bridge && window.bridge.deleteItem) {
+      try { window.bridge.deleteItem(itemId); } catch (err) {}
+    }
+  }, {danger: true}));
   menu.style.display = 'block';
   const rect = menu.getBoundingClientRect();
   menu.style.left = Math.max(8, Math.min(clientX, window.innerWidth - rect.width - 8)) + 'px';
@@ -1775,8 +2095,6 @@ class SelectionBridge(QObject):
     transformRequested = Signal(str, str)
     copyRequested = Signal(str)
     deleteRequested = Signal(str)
-    vietaRequested = Signal(str)
-    fixedPointRequested = Signal(str)
     factorRequested = Signal(str)
     storeRequested = Signal(str)
     storageAddRequested = Signal(int)
@@ -1790,6 +2108,8 @@ class SelectionBridge(QObject):
     titleChanged = Signal(str, str)
     nodeCanvasDropped = Signal(str, str, float, float)
     expressionPairRequested = Signal(str, str)
+    pickedChanged = Signal(str)
+    actionRequested = Signal(str, str)
 
     @Slot(str, str)
     def select(self, item_id: str, node_id: str) -> None:
@@ -1830,14 +2150,6 @@ class SelectionBridge(QObject):
     @Slot(str)
     def deleteItem(self, item_id: str) -> None:
         self.deleteRequested.emit(item_id)
-
-    @Slot(str)
-    def vieta(self, item_id: str) -> None:
-        self.vietaRequested.emit(item_id)
-
-    @Slot(str)
-    def fixedPoint(self, item_id: str) -> None:
-        self.fixedPointRequested.emit(item_id)
 
     @Slot(str)
     def factor(self, item_id: str) -> None:
@@ -1890,6 +2202,14 @@ class SelectionBridge(QObject):
     @Slot(str, str)
     def openExpressionPair(self, dragged_id: str, target_id: str) -> None:
         self.expressionPairRequested.emit(dragged_id, target_id)
+
+    @Slot(str)
+    def setPicked(self, payload: str) -> None:
+        self.pickedChanged.emit(payload)
+
+    @Slot(str, str)
+    def runAction(self, key: str, ids: str) -> None:
+        self.actionRequested.emit(key, ids)
 
 
 DIALOG_PAGE = """<!DOCTYPE html>
@@ -2486,8 +2806,8 @@ class TransformDialog(QDialog):
         layout.addWidget(info_label)
 
         self.list = QListWidget(self)
-        self._add_group(_t("SymPy 变形"), self.TRANSFORMS)
-        self._add_group(_t("节点操作"), self.OPERATIONS)
+        self._add_group(_t("改写表达式"), self.TRANSFORMS)
+        self._add_group(_t("节点运算"), self.OPERATIONS)
         self.list.currentItemChanged.connect(self._on_current_changed)
         self.list.itemDoubleClicked.connect(lambda *_: self.accept())
         layout.addWidget(self.list, 1)
@@ -2893,345 +3213,6 @@ class SolveDialog(QDialog):
             super().accept()
 
 
-class SystemDialog(QDialog):
-    """两张方程卡片重叠时的联立求解窗口。"""
-
-    VARIABLE_PRIORITY = ("x", "y", "z", "t", "u", "v", "w")
-
-    def __init__(self, equations, parent=None) -> None:
-        super().__init__(parent)
-        self.equations = equations
-        self.result_cards = []
-        self._updating_checks = False
-        self.setWindowTitle(_t("联立方程"))
-        self.resize(580, 440)
-        self.setModal(True)
-
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(16, 16, 16, 12)
-        layout.setSpacing(10)
-
-        for index, equation in enumerate(equations, 1):
-            label = QLabel(
-                _t("方程 {index}：<b>{equation}</b>").format(
-                    index=index, equation=html_lib.escape(str(equation))
-                )
-            )
-            label.setWordWrap(True)
-            layout.addWidget(label)
-
-        mode_row = QHBoxLayout()
-        self.direct_radio = QRadioButton(_t("直接求解"), self)
-        self.vieta_radio = QRadioButton(_t("应用韦达定理"), self)
-        self.direct_radio.setChecked(True)
-        mode_group = QButtonGroup(self)
-        mode_group.addButton(self.direct_radio, 0)
-        mode_group.addButton(self.vieta_radio, 1)
-        mode_row.addWidget(self.direct_radio)
-        mode_row.addWidget(self.vieta_radio)
-        mode_row.addStretch(1)
-        layout.addLayout(mode_row)
-
-        free_names = set()
-        for equation in equations:
-            free_names.update(symbol.name for symbol in equation.free_symbols)
-        self.variable_checks = {}
-        variable_row = QHBoxLayout()
-        variable_row.addWidget(QLabel(_t("自由变量")))
-        for name in sorted(free_names):
-            check = QCheckBox(name, self)
-            check.setChecked(True)
-            self.variable_checks[name] = check
-            check.toggled.connect(self._on_variable_toggled)
-            variable_row.addWidget(check)
-        variable_row.addStretch(1)
-        layout.addLayout(variable_row)
-
-        self.output_row = QWidget(self)
-        output_layout = QHBoxLayout(self.output_row)
-        output_layout.setContentsMargins(0, 0, 0, 0)
-        output_layout.setSpacing(12)
-        output_layout.addWidget(QLabel(_t("生成")))
-        self.sum_check = QCheckBox("x₁ + x₂", self.output_row)
-        self.product_check = QCheckBox("x₁·x₂", self.output_row)
-        self.abs_check = QCheckBox("|x₁ − x₂|", self.output_row)
-        self.delta_check = QCheckBox(_t("判别式 Δ"), self.output_row)
-        for check in (self.sum_check, self.product_check, self.abs_check, self.delta_check):
-            output_layout.addWidget(check)
-        self.sum_check.setChecked(True)
-        self.product_check.setChecked(True)
-        output_layout.addStretch(1)
-        layout.addWidget(self.output_row)
-
-        self.hint_label = QLabel("")
-        self.hint_label.setObjectName("systemHint")
-        self.hint_label.setWordWrap(True)
-        layout.addWidget(self.hint_label)
-
-        self.info_label = QLabel("")
-        self.info_label.setObjectName("systemHint")
-        self.info_label.setWordWrap(True)
-        layout.addWidget(self.info_label)
-        layout.addStretch(1)
-
-        box = QDialogButtonBox(self)
-        box.addButton(_t("确定"), QDialogButtonBox.ButtonRole.AcceptRole)
-        box.addButton(_t("取消"), QDialogButtonBox.ButtonRole.RejectRole)
-        box.accepted.connect(self.accept)
-        box.rejected.connect(self.reject)
-        layout.addWidget(box)
-
-        self.setStyleSheet(_qss("QLabel#systemHint {color: @hint-ink@; font-size: 11px;}"))
-        self.direct_radio.toggled.connect(self._on_mode_changed)
-        self.vieta_radio.toggled.connect(self._on_mode_changed)
-        self._on_mode_changed()
-
-    def _preferred_vieta_variable(self):
-        priority = ["x", "y", "z", "t", "u", "v", "w"]
-        scores = {}
-        for name in self.variable_checks:
-            symbol = sympy.Symbol(name)
-            degree = 0
-            for equation in self.equations:
-                try:
-                    expression = self._polynomial(equation)
-                    degree = max(degree, int(sympy.degree(expression, symbol) or 0))
-                except Exception:
-                    continue
-            order = priority.index(name) if name in priority else len(priority)
-            scores[name] = (-degree, order, name)
-        if not scores:
-            return None
-        return min(scores, key=lambda name: scores[name])
-
-    def _on_variable_toggled(self, checked: bool) -> None:
-        if self._updating_checks or not self.vieta_radio.isChecked() or not checked:
-            return
-        sender = self.sender()
-        self._updating_checks = True
-        for check in self.variable_checks.values():
-            if check is not sender and check.isChecked():
-                check.setChecked(False)
-        self._updating_checks = False
-
-    def _on_mode_changed(self, *_args) -> None:
-        if hasattr(self, "output_row"):
-            self.output_row.setVisible(self.vieta_radio.isChecked())
-        if self.vieta_radio.isChecked():
-            self.hint_label.setText(
-                _t("韦达定理：只勾选一个主变量；x/y/z 等变量优先消元，a/b/c 等符号视为参数保留在系数中。\n"
-                   "默认选择二次项最明显的变量，可手动改选；下方可勾选要生成的表达式卡片。")
-            )
-            preferred = self._preferred_vieta_variable()
-            self._updating_checks = True
-            for name, check in self.variable_checks.items():
-                check.setChecked(name == preferred)
-            self._updating_checks = False
-        else:
-            self.hint_label.setText(
-                _t("直接求解：勾选需要求解的自由变量，每个解的每项会生成一张“变量名 = 根”方程卡片。")
-            )
-
-    def _selected_names(self):
-        return [name for name, check in self.variable_checks.items() if check.isChecked()]
-
-    def _warn(self, title: str, message: str) -> None:
-        QMessageBox.warning(self, title, message)
-
-    def _direct_solve(self) -> bool:
-        names = self._selected_names()
-        if not names:
-            self._warn(_t("无法求解"), _t("请至少勾选一个求解变量。"))
-            return False
-        symbols = [sympy.Symbol(name) for name in names]
-        equations = [equation.to_sympy() for equation in self.equations]
-        try:
-            solutions = sympy.solve(equations, symbols, dict=True)
-        except Exception as exc:
-            self._warn(_t("求解失败"), str(exc))
-            return False
-        if not solutions:
-            QMessageBox.information(self, _t("无解"), _t("联立方程组没有找到解。"))
-            return False
-        cards = []
-        for index, solution in enumerate(solutions, 1):
-            if not isinstance(solution, dict):
-                continue
-            for name in names:
-                symbol = sympy.Symbol(name)
-                if symbol not in solution:
-                    continue
-                try:
-                    root = from_sympy(solution[symbol], ordered=True)
-                except Exception as exc:
-                    self._warn(_t("根转换失败"), str(exc))
-                    return False
-                cards.append((Eq(Symbol(name), root), _t("解 {index}").format(index=index)))
-        if not cards:
-            QMessageBox.information(self, _t("无结果"), _t("求解结果中没有可生成卡片的变量赋值。"))
-            return False
-        self.result_cards = cards
-        return True
-
-    def _polynomial(self, equation: Eq):
-        sympy_equation = equation.to_sympy()
-        expression = sympy.together(sympy_equation.lhs - sympy_equation.rhs)
-        return sympy.expand(sympy.fraction(expression)[0])
-
-    @staticmethod
-    def _poly_in(expression, variable):
-        try:
-            numerator = sympy.fraction(sympy.together(expression))[0]
-            return sympy.Poly(sympy.expand(numerator), variable, extension=True)
-        except Exception:
-            return None
-
-    @staticmethod
-    def _factor_candidates(expression, variable):
-        candidates = [expression]
-        try:
-            _coefficient, factors = sympy.factor_list(expression, variable)
-            candidates.extend(factor for factor, _power in factors)
-        except Exception:
-            try:
-                _coefficient, factors = sympy.factor_list(expression)
-                candidates.extend(factor for factor, _power in factors)
-            except Exception:
-                pass
-        return candidates
-
-    def _quadratic_candidates(self, expressions, variable, other_symbols):
-        found = []
-        diagnostics = []
-
-        def collect(expression, label):
-            for candidate in self._factor_candidates(expression, variable):
-                polynomial = self._poly_in(candidate, variable)
-                if polynomial is None or polynomial.degree() != 2:
-                    continue
-                coefficients = polynomial.all_coeffs()
-                if len(coefficients) != 3 or sympy.simplify(coefficients[0]) == 0:
-                    continue
-                found.append(polynomial)
-                return True
-            diagnostics.append(label + ": " + str(expression))
-            return False
-
-        def collect_resultants(symbols):
-            for other in symbols:
-                for first in range(len(expressions)):
-                    for second in range(first + 1, len(expressions)):
-                        try:
-                            resultant = sympy.simplify(
-                                sympy.resultant(expressions[first], expressions[second], other)
-                            )
-                        except Exception:
-                            continue
-                        if resultant == 0:
-                            continue
-                        collect(resultant, _t("消去 {name}").format(name=other))
-
-        eliminable = [
-            symbol for symbol in other_symbols
-            if symbol.name in self.VARIABLE_PRIORITY
-        ]
-        parameters = [
-            symbol for symbol in other_symbols
-            if symbol.name not in self.VARIABLE_PRIORITY
-        ]
-        collect_resultants(eliminable)
-        for index, expression in enumerate(expressions, 1):
-            collect(expression, _t("方程 {index}").format(index=index))
-        collect_resultants(parameters)
-        return found, diagnostics
-
-    def _vieta(self) -> bool:
-        names = self._selected_names()
-        if len(names) != 1:
-            self._warn(
-                _t("无法应用韦达定理"),
-                _t("请只勾选一个主变量；其余自由变量会作为参数保留在系数中。"),
-            )
-            return False
-        if len(self.equations) < 2:
-            self._warn(_t("无法应用韦达定理"), _t("韦达定理需要至少两条方程。"))
-            return False
-        variable_name = names[0]
-        variable = sympy.Symbol(variable_name)
-        other_symbols = [
-            sympy.Symbol(name)
-            for name in self.variable_checks
-            if name != variable_name
-        ]
-        try:
-            expressions = [self._polynomial(equation) for equation in self.equations]
-            polynomials, diagnostics = self._quadratic_candidates(
-                expressions, variable, other_symbols
-            )
-        except Exception as exc:
-            self._warn(_t("消元失败"), str(exc))
-            return False
-        if not polynomials:
-            detail = "\n".join(diagnostics[:4])
-            QMessageBox.information(
-                self,
-                _t("不是二次方程"),
-                _t("未找到关于 {variable} 的二次多项式。\n\n{detail}\n\n"
-                   "其余自由变量会作为参数保留；请确认主变量选择是否正确。").format(
-                    variable=variable_name, detail=detail
-                ),
-            )
-            return False
-        polynomial = polynomials[0]
-        coefficients = polynomial.all_coeffs()
-        if len(coefficients) != 3:
-            self._warn(_t("无法应用韦达定理"), _t("消元多项式不是标准二次式。"))
-            return False
-        a, b, c = coefficients
-        try:
-            sum_value = sympy.simplify(-b / a)
-            product_value = sympy.simplify(c / a)
-            sum_tree = from_sympy(sum_value, ordered=True)
-            product_tree = from_sympy(product_value, ordered=True)
-        except Exception as exc:
-            self._warn(_t("韦达定理失败"), str(exc))
-            return False
-        try:
-            discriminant = sympy.simplify(b ** 2 - 4 * a * c)
-        except Exception:
-            discriminant = b ** 2 - 4 * a * c
-        cards = []
-        try:
-            if self.sum_check.isChecked():
-                cards.append((sum_tree, variable_name + "₁ + " + variable_name + "₂"))
-            if self.product_check.isChecked():
-                cards.append((product_tree, variable_name + "₁·" + variable_name + "₂"))
-            if self.abs_check.isChecked():
-                distance = sympy.simplify(sympy.sqrt(discriminant) / sympy.Abs(a))
-                cards.append((
-                    from_sympy(distance, ordered=True),
-                    "|" + variable_name + "₁ − " + variable_name + "₂|",
-                ))
-            if self.delta_check.isChecked():
-                cards.append((from_sympy(discriminant, ordered=True), "Δ"))
-        except Exception as exc:
-            self._warn(_t("无法生成表达式"), str(exc))
-            return False
-        if not cards:
-            self._warn(_t("未勾选生成项"), _t("请至少勾选一个要生成的表达式卡片。"))
-            return False
-        self.result_cards = cards
-        return True
-
-    def accept(self) -> None:
-        if self.vieta_radio.isChecked():
-            success = self._vieta()
-        else:
-            success = self._direct_solve()
-        if success:
-            super().accept()
-
-
 COMMON_EQUATIONS = (
     (
         QT_TRANSLATE_NOOP("expr_calculator", "点"),
@@ -3277,9 +3258,9 @@ COMMON_EQUATIONS = (
         (
             (
                 QT_TRANSLATE_NOOP("expr_calculator", "标准方程 x²/a²+y²/b²=1"),
-                "x**2/({a})+y**2/({b})=1",
+                "x**2/(({a})**2)+y**2/(({b})**2)=1",
                 ("a", "b"),
-                QT_TRANSLATE_NOOP("expr_calculator", "a 为长半轴的平方，b 为短半轴的平方"),
+                QT_TRANSLATE_NOOP("expr_calculator", "a 为长半轴，b 为短半轴"),
             ),
         ),
     ),
@@ -3288,15 +3269,15 @@ COMMON_EQUATIONS = (
         (
             (
                 QT_TRANSLATE_NOOP("expr_calculator", "横轴 x²/a²−y²/b²=1"),
-                "x**2/({a})-y**2/({b})=1",
+                "x**2/(({a})**2)-y**2/(({b})**2)=1",
                 ("a", "b"),
-                QT_TRANSLATE_NOOP("expr_calculator", "a 为实半轴的平方，b 为虚半轴的平方"),
+                QT_TRANSLATE_NOOP("expr_calculator", "a 为实半轴，b 为虚半轴"),
             ),
             (
                 QT_TRANSLATE_NOOP("expr_calculator", "纵轴 y²/a²−x²/b²=1"),
-                "y**2/({a})-x**2/({b})=1",
+                "y**2/(({a})**2)-x**2/(({b})**2)=1",
                 ("a", "b"),
-                QT_TRANSLATE_NOOP("expr_calculator", "a 为实半轴的平方，b 为虚半轴的平方"),
+                QT_TRANSLATE_NOOP("expr_calculator", "a 为实半轴，b 为虚半轴"),
             ),
         ),
     ),
@@ -4052,11 +4033,6 @@ class CommonEquationDialog(QDialog):
             raise ValueError(_t("请至少添加一个条件"))
         _label, template, names, _hint = self._current_variant()
         base_equation = parse_sympy(template.format(**{key: key for key in names}), evaluate=False)
-        if self._current_type() in ("椭圆", "双曲线"):
-            base_equation = base_equation.subs({
-                sympy.Symbol("a"): sympy.Symbol("a") ** 2,
-                sympy.Symbol("b"): sympy.Symbol("b") ** 2,
-            })
         if not isinstance(base_equation, sympy.Eq):
             raise ValueError(_t("方程形式无法解析"))
         equations = []
@@ -4075,12 +4051,8 @@ class CommonEquationDialog(QDialog):
         seen = set()
         rejected = 0
         for solution in solutions:
-            squares = {}
-            for symbol, value in solution.items():
-                if symbol.name in ("a", "b", "r"):
-                    squares[sympy.Pow(symbol, 2)] = sympy.simplify(value ** 2)
-            left = base_equation.lhs.subs(squares).subs(solution)
-            right = base_equation.rhs.subs(squares).subs(solution)
+            left = base_equation.lhs.subs(solution)
+            right = base_equation.rhs.subs(solution)
             if not _solution_is_real(solution, left, right, protected):
                 rejected += 1
                 continue
@@ -4218,106 +4190,6 @@ class AddObjectDialog(QDialog):
                 self.result_titles = [""]
         except Exception as exc:
             QMessageBox.warning(self, _t("无法添加"), str(exc))
-            return
-        super().accept()
-
-
-class ExpressionPairDialog(QDialog):
-    """两张表达式卡片重叠时，用 M、N 组合出一张新卡片。"""
-
-    def __init__(self, covered: Expr, dragged: Expr, parent=None) -> None:
-        super().__init__(parent)
-        self.covered = covered
-        self.dragged = dragged
-        self.result_tree = None
-        self.setWindowTitle(_t("组合表达式"))
-        self.resize(560, 320)
-        self.setModal(True)
-
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(16, 16, 16, 12)
-        layout.setSpacing(10)
-
-        layout.addWidget(self._pair_label(_t("A（被覆盖）"), covered))
-        layout.addWidget(self._pair_label(_t("B（拖拽）"), dragged))
-
-        hint = QLabel(_t("选择常用组合或直接输入含 A、B 的表达式：A 表示被覆盖的表达式，B 表示拖拽的表达式。"))
-        hint.setObjectName("pairHint")
-        hint.setWordWrap(True)
-        layout.addWidget(hint)
-
-        self.input_combo = QComboBox(self)
-        self.input_combo.setEditable(True)
-        for preset in ("A+B", "A-B", "A*B", "A/B", "A**2+B**2",
-                       "1/A+1/B", "A=B"):
-            self.input_combo.addItem(preset)
-        self.input_combo.setCurrentText("A+B")
-        self.input_edit = self.input_combo.lineEdit()
-        self.input_edit.setPlaceholderText(_t("选择常用组合，或输入含 A、B 的表达式"))
-        self.input_edit.textChanged.connect(self._update_preview)
-        self.input_edit.returnPressed.connect(self.accept)
-        layout.addWidget(self.input_combo)
-
-        self.preview_label = QLabel("")
-        self.preview_label.setObjectName("pairHint")
-        self.preview_label.setWordWrap(True)
-        layout.addWidget(self.preview_label)
-        layout.addStretch(1)
-
-        box = QDialogButtonBox(self)
-        box.addButton(_t("确定"), QDialogButtonBox.ButtonRole.AcceptRole)
-        box.addButton(_t("取消"), QDialogButtonBox.ButtonRole.RejectRole)
-        box.accepted.connect(self.accept)
-        box.rejected.connect(self.reject)
-        layout.addWidget(box)
-
-        self.setStyleSheet(_qss("QLabel#pairHint {color: @hint-ink@; font-size: 12px;}"))
-        _wire_line_edits(self, parent if parent is not None else self)
-        self.input_edit.setFocus()
-        self._update_preview("")
-
-    def _pair_label(self, title: str, tree: Expr) -> QLabel:
-        text = str(tree)
-        if len(text) > 70:
-            text = text[:68] + "…"
-        label = QLabel(_t("{title}：<b>{text}</b>").format(title=title, text=html_lib.escape(text)))
-        label.setWordWrap(True)
-        return label
-
-    def _build_tree(self):
-        text = self.input_edit.text().strip()
-        if not text:
-            raise ValueError(_t("请输入含 A、B 的表达式或方程"))
-        local = {"A": sympy.Symbol("A"), "B": sympy.Symbol("B")}
-        try:
-            template = from_sympy(parse_sympy(text, local, evaluate=False), ordered=False)
-        except Exception:
-            raise ValueError(_t("表达式无法解析：只能使用 A、B 和常数")) from None
-        names = {symbol.name for symbol in template.free_symbols}
-        extra = names - {"A", "B"}
-        if extra:
-            raise ValueError(_t("只能使用 A、B 和常数，不能出现：") + "、".join(sorted(extra)))
-        if not names:
-            raise ValueError(_t("请输入含 A、B 的表达式或方程"))
-        result = template.subs(Symbol("A"), self.covered.copy())
-        return result.subs(Symbol("B"), self.dragged.copy())
-
-    def _update_preview(self, _text: str) -> None:
-        try:
-            result = self._build_tree()
-        except Exception as exc:
-            self.preview_label.setText(str(exc))
-            return
-        preview = str(result)
-        if len(preview) > 90:
-            preview = preview[:88] + "…"
-        self.preview_label.setText(_t("预览：") + preview)
-
-    def accept(self) -> None:
-        try:
-            self.result_tree = self._build_tree()
-        except Exception as exc:
-            QMessageBox.warning(self, _t("无法组合"), str(exc))
             return
         super().accept()
 
@@ -4643,6 +4515,10 @@ class MainWindow(QMainWindow):
         self._tool_dialog = None
         self._add_dialog = None
         self._group_item_ids: set = set()
+        self._picked: list = []
+        self._role_cache: dict = {}
+        self._items_revision = 0
+        self._context_cache = (-1, None)
         self._history: list = [[]]
         self._history_index = 0
         self._collapsed: set = set()
@@ -4651,11 +4527,14 @@ class MainWindow(QMainWindow):
         self._titles: dict = {}
         self._groups: dict = {}
         self._sources: dict = {}
+        self._guards: dict = {}
+        self._checks: dict = {}
         self._methods: dict = {}
         self._group_seq = 1
         self._range_cache: dict = {}
         self._stored: list = []
         self._storage_width = 260
+        self.font_size = 42
         self._page_loaded = False
         self._pending_state = None
         self.theme = _normalize_theme()
@@ -4720,17 +4599,18 @@ class MainWindow(QMainWindow):
         property_layout.setSpacing(6)
         property_layout.addWidget(self.properties_title)
         property_layout.addWidget(self.properties_label)
-        history_tab = QWidget()
-        history_layout = QVBoxLayout(history_tab)
-        history_layout.setContentsMargins(10, 8, 10, 8)
-        history_layout.addWidget(self.history_list)
-        process_tab = QWidget()
-        process_layout = QVBoxLayout(process_tab)
-        process_layout.setContentsMargins(10, 8, 10, 8)
-        process_layout.addWidget(self.process_view)
-        self.bottom_tabs.addTab(property_tab, _t("表达式属性"))
-        self.bottom_tabs.addTab(history_tab, _t("操作历史记录"))
-        self.bottom_tabs.addTab(process_tab, _t("计算流程记录"))
+        record_tab = QWidget()
+        record_layout = QHBoxLayout(record_tab)
+        record_layout.setContentsMargins(8, 6, 8, 6)
+        record_split = QSplitter(Qt.Horizontal)
+        record_split.addWidget(self.history_list)
+        record_split.addWidget(self.process_view)
+        record_split.setStretchFactor(0, 1)
+        record_split.setStretchFactor(1, 1)
+        record_split.setSizes([280, 520])
+        record_layout.addWidget(record_split)
+        self.bottom_tabs.addTab(property_tab, _t("选中内容"))
+        self.bottom_tabs.addTab(record_tab, _t("解题记录"))
         self.bottom_tabs.setMinimumHeight(64)
 
         self.vertical_splitter = QSplitter(Qt.Vertical)
@@ -4767,8 +4647,6 @@ class MainWindow(QMainWindow):
         self._bridge.transformRequested.connect(self._on_transform)
         self._bridge.copyRequested.connect(self._on_copy_item)
         self._bridge.deleteRequested.connect(self._on_delete_item)
-        self._bridge.vietaRequested.connect(self._on_vieta)
-        self._bridge.fixedPointRequested.connect(self._on_fixed_point)
         self._bridge.factorRequested.connect(self._on_factor_item)
         self._bridge.storeRequested.connect(self._store_card)
         self._bridge.storageAddRequested.connect(self._add_from_storage)
@@ -4782,6 +4660,8 @@ class MainWindow(QMainWindow):
         self._bridge.titleChanged.connect(self._on_title_changed)
         self._bridge.nodeCanvasDropped.connect(self._on_node_canvas_dropped)
         self._bridge.expressionPairRequested.connect(self._on_expression_pair)
+        self._bridge.pickedChanged.connect(self._on_picked)
+        self._bridge.actionRequested.connect(self._run_action)
         self._channel = QWebChannel(self.view.page())
         self._channel.registerObject("bridge", self._bridge)
         self.view.page().setWebChannel(self._channel)
@@ -4792,6 +4672,7 @@ class MainWindow(QMainWindow):
             (QKeySequence(QKeySequence.StandardKey.Undo), self.undo),
             (QKeySequence(QKeySequence.StandardKey.Redo), self.redo),
             (QKeySequence("Ctrl+Shift+Z"), self.redo),
+            (QKeySequence("Ctrl+K"), self._open_action_catalog),
         ):
             shortcut = QShortcut(sequence, self)
             shortcut.activated.connect(slot)
@@ -4805,8 +4686,8 @@ class MainWindow(QMainWindow):
     def _build_toolbox_panel(self) -> QWidget:
         panel = QWidget()
         panel.setObjectName("toolbox")
-        panel.setMinimumWidth(160)
-        panel.setMaximumWidth(320)
+        panel.setMinimumWidth(180)
+        panel.setMaximumWidth(340)
         panel_layout = QVBoxLayout(panel)
         panel_layout.setContentsMargins(14, 12, 14, 12)
         panel_layout.setSpacing(6)
@@ -4815,10 +4696,57 @@ class MainWindow(QMainWindow):
         title.setObjectName("propertiesTitle")
         panel_layout.addWidget(title)
         panel_layout.addWidget(self.count_label)
-        panel_layout.addSpacing(6)
+
+        selection_title = QLabel(_t("选择"))
+        self.selection_title = selection_title
+        selection_title.setObjectName("propertiesTitle")
+        panel_layout.addWidget(selection_title)
+        self.selection_summary = QLabel(_t("未选择卡片"))
+        self.selection_summary.setObjectName("count")
+        self.selection_summary.setWordWrap(True)
+        panel_layout.addWidget(self.selection_summary)
+        self.selection_hint = QLabel(_t("单击卡片查看可用操作，Shift+单击可多选"))
+        self.selection_hint.setObjectName("hint")
+        self.selection_hint.setWordWrap(True)
+        panel_layout.addWidget(self.selection_hint)
+        self.selection_box = QWidget(panel)
+        self.selection_actions_layout = QVBoxLayout(self.selection_box)
+        self.selection_actions_layout.setContentsMargins(0, 2, 0, 0)
+        self.selection_actions_layout.setSpacing(4)
+        panel_layout.addWidget(self.selection_box)
+        panel_layout.addStretch(1)
+
+        actions_title = QLabel(_t("画布"))
+        self.actions_title = actions_title
+        actions_title.setObjectName("propertiesTitle")
+        panel_layout.addWidget(actions_title)
+        font_row = QHBoxLayout()
+        font_row.setContentsMargins(0, 0, 0, 0)
+        font_row.setSpacing(6)
+        self.font_label = QLabel(_t("字号"))
+        self.font_label.setObjectName("count")
+        self.font_slider = QSlider(Qt.Horizontal)
+        self.font_slider.setRange(24, 96)
+        self.font_slider.setSingleStep(2)
+        self.font_slider.setValue(self.font_size)
+        self.font_slider.valueChanged.connect(self._set_font_size)
+        font_row.addWidget(self.font_label)
+        font_row.addWidget(self.font_slider, 1)
+        panel_layout.addLayout(font_row)
         for button in (self.undo_button, self.redo_button, self.clear_button):
             panel_layout.addWidget(button)
-        panel_layout.addStretch(1)
+        self.arrange_button = QPushButton(_t("整理画布（折叠中间步骤）"))
+        self.arrange_button.setObjectName("history")
+        self.arrange_button.setFixedHeight(26)
+        self.arrange_button.setCursor(Qt.PointingHandCursor)
+        self.arrange_button.clicked.connect(self._arrange_groups)
+        panel_layout.addWidget(self.arrange_button)
+        self.catalog_button = QPushButton(_t("全部操作（Ctrl+K）"))
+        self.catalog_button.setObjectName("history")
+        self.catalog_button.setFixedHeight(26)
+        self.catalog_button.setCursor(Qt.PointingHandCursor)
+        self.catalog_button.clicked.connect(self._open_action_catalog)
+        panel_layout.addWidget(self.catalog_button)
         return panel
 
     def _find_item(self, item_id: str):
@@ -4869,7 +4797,8 @@ class MainWindow(QMainWindow):
             script = "setItemMeta(" + json.dumps(item_id) + ", " + json.dumps(
                 payload["ref"]) + ", " + json.dumps(payload["group"]) + ", " + json.dumps(
                 payload["color"]) + ", " + json.dumps(
-                payload["origin"], ensure_ascii=False) + ")"
+                payload["origin"], ensure_ascii=False) + ", " + str(
+                len(self._group_members(item_id))) + ")"
             self.view.page().runJavaScript(script)
 
     def _merge_groups(self, group: str, other: str) -> None:
@@ -4960,6 +4889,525 @@ class MainWindow(QMainWindow):
             return "point"
         return "expression"
 
+    def _card_facts(self, item: CanvasItem):
+        text = str(item.tree)
+        record = self._role_cache.get(item.item_id)
+        if record is not None and record[0] == text:
+            return record[1], record[2]
+        role = _card_role(item.tree)
+        flag = _has_intersection_symbols(item.tree)
+        self._role_cache[item.item_id] = (text, role, flag)
+        return role, flag
+
+    def _role_of(self, item: CanvasItem) -> str:
+        return self._card_facts(item)[0]
+
+    def _bump_items(self) -> None:
+        self._items_revision += 1
+
+    def _action_context(self) -> dict:
+        revision, cached = self._context_cache
+        if cached is not None and revision == self._items_revision:
+            return cached
+        roles = []
+        flags = []
+        for item in self._items:
+            role, flag = self._card_facts(item)
+            roles.append(role)
+            flags.append(flag)
+        context = {
+            "roles": roles,
+            "counts": {role: roles.count(role) for role in set(roles)},
+            "has_target": any(flags),
+        }
+        self._context_cache = (self._items_revision, context)
+        return context
+
+    def _roles(self) -> list:
+        return list(self._action_context()["roles"])
+
+    def _card_actions(self, item: CanvasItem) -> list:
+        context = self._action_context()
+        counts = context["counts"]
+        role = self._role_of(item)
+        actions = []
+
+        def add(key, label, enabled=True, reason=""):
+            spec = CONIC_ACTIONS.get(key)
+            actions.append({
+                "key": key,
+                "label": label,
+                "group": _t(spec.intent) if spec is not None else _t("变形"),
+                "hint": _t(spec.hint) if spec is not None and spec.hint else "",
+                "enabled": bool(enabled),
+                "reason": "" if enabled else reason,
+            })
+
+        has_line = counts.get("line", 0) > 0
+        has_curve = counts.get("curve", 0) > 0
+        has_target = context["has_target"]
+        if role in ("curve", "line"):
+            missing = []
+            if role == "curve" and not has_line:
+                missing.append(_t("还缺直线卡"))
+            if role == "line" and not has_curve:
+                missing.append(_t("还缺曲线卡"))
+            if not has_target:
+                missing.append(_t("还缺含 x1…y2 的卡"))
+            add("vieta", _t("韦达代入…"), not missing, "、".join(missing))
+        elif role in ("equation", "expression"):
+            if _has_intersection_symbols(item.tree):
+                missing = []
+                if not has_line:
+                    missing.append(_t("还缺直线卡"))
+                if not has_curve:
+                    missing.append(_t("还缺曲线卡"))
+                add("vieta", _t("韦达代入…"), not missing, "、".join(missing))
+            else:
+                add("vieta", _t("韦达代入…"), False, _t("本卡不含 x1…y2"))
+        if role == "curve":
+            add("focal", _t("焦点与准线…"))
+            add("parametrization", _t("参数方程"))
+        if role == "line":
+            partners = [other for other in self._items
+                        if other.item_id != item.item_id
+                        and not isinstance(other.tree, Point)]
+            add("fixed", _t("含参定点…"), bool(partners), _t("还缺参数关系卡"))
+        if role in ("equation", "expression"):
+            names = _expression_symbols(item)
+            add("extremum", _t("求最值…"), bool(names), _t("本卡不含参数"))
+        if role == "point":
+            add("split_point", _t("拆出坐标"))
+            add("point_pair", _t("两点关系（距离 / 斜率 / 直线方程）"),
+                counts.get("point", 0) >= 2, _t("还缺点卡"))
+            add("point_line", _t("点与直线操作"),
+                counts.get("line", 0) + counts.get("equation", 0) >= 1, _t("还缺直线卡"))
+        if isinstance(item.tree, Eq):
+            equations = sum(1 for other in self._items if isinstance(other.tree, Eq))
+            add("system", _t("联立方程"), equations >= 2, _t("还缺方程卡"))
+        if role == "expression":
+            add("expression_pair", _t("组合表达式"),
+                counts.get("expression", 0) >= 2, _t("还缺表达式卡"))
+        if role != "point":
+            add("factor", _t("因式分解"))
+        return _sort_actions(actions)
+
+    def _check_text(self, item_id: str) -> str:
+        value = self._checks.get(item_id)
+        if value is True:
+            return "ok"
+        if value is False:
+            return "bad"
+        return ""
+
+    def _card_caption(self, item: CanvasItem) -> str:
+        role = self._role_of(item)
+        label = _t(_ROLE_LABELS.get(role, "表达式"))
+        if role == "curve":
+            detail = _conic_label(item.tree)
+            if detail:
+                label = "{} · {}".format(label, _t(detail))
+        return _t("{label} · {count} 项操作").format(
+            label=label, count=len(self._card_actions(item)))
+
+    def _refresh_card_actions(self, skip: str = "") -> None:
+        if not self._page_loaded:
+            return
+        parts = []
+        for item in self._items:
+            if item.item_id == skip:
+                continue
+            parts.append("setCardMeta({}, {}, {});".format(
+                json.dumps(item.item_id),
+                json.dumps(self._card_caption(item), ensure_ascii=False),
+                json.dumps(self._card_actions(item), ensure_ascii=False)))
+        if parts:
+            self.view.page().runJavaScript("".join(parts))
+
+    def _selection_actions(self, item_ids) -> list:
+        items = [self._find_item(item_id) for item_id in item_ids]
+        items = [item for item in items if item is not None]
+        if len(items) < 2:
+            return []
+
+        def entry(key, label, enabled=True, reason=""):
+            spec = CONIC_ACTIONS.get(key)
+            return {"key": key,
+                    "label": label,
+                    "group": _t(spec.intent) if spec is not None else _t("判定"),
+                    "hint": _t(spec.hint) if spec is not None and spec.hint else "",
+                    "enabled": bool(enabled),
+                    "reason": "" if enabled else reason}
+
+        roles = [_gate_role(self._role_of(item)) for item in items]
+        counts = {role: roles.count(role) for role in set(roles)}
+        has_target = self._action_context()["has_target"]
+        actions = []
+        if counts.get("curve", 0) >= 1 and counts.get("point", 0) >= 1:
+            actions.append(entry("point_on_curve", _t("把点代入曲线方程…")))
+            actions.append(entry("polar", _t("极线 / 切线…")))
+            actions.append(entry("midpoint_chord", _t("中点弦…")))
+            actions.append(entry("focal_radius", _t("焦半径…")))
+            actions.append(entry("homogenize", _t("平移齐次化…")))
+        if counts.get("curve", 0) >= 1 and counts.get("line", 0) >= 1:
+            if has_target:
+                actions.append(entry("vieta", _t("韦达代入…")))
+            actions.append(entry("chord", _t("弦长与判别式…")))
+            actions.append(entry("range", _t("参数范围…")))
+            if counts.get("point", 0) >= 1:
+                actions.append(entry("area", _t("三角形面积…")))
+        if counts.get("curve", 0) >= 2:
+            actions.append(entry("family", _t("二次曲线系…")))
+            actions.append(entry("intersect", _t("两曲线交点…")))
+        if counts.get("expression", 0) >= 2:
+            actions.append(entry("expression_pair", _t("组合表达式")))
+            actions.append(entry("relation_reduce", _t("按关系化简…")))
+        parametric = [item for item in items
+                      if _is_coordinate_card(item.tree)
+                      or _gate_role(_card_role(item.tree)) == "expression"]
+        if len(parametric) >= 2:
+            shared = _shared_symbols(parametric)
+            actions.append(entry("locus", _t("轨迹方程…"), bool(shared),
+                                 _t("两张卡没有公共参数")))
+        if counts.get("point", 0) >= 2:
+            actions.append(entry("ratio_point", _t("按比例取点…")))
+            actions.append(entry("point_combination", _t("点的线性组合…")))
+        if counts.get("point", 0) >= 3:
+            actions.append(entry("segment_ratio", _t("线段比值…")))
+        if len(items) == 2 and counts.get("point", 0) == 2:
+            actions.append(entry("point_pair", _t("两点关系（距离 / 斜率 / 直线方程）")))
+        if len(items) == 2 and counts.get("point", 0) == 1 and counts.get("line", 0) == 1:
+            actions.append(entry("point_line", _t("点与直线操作")))
+        equations = [item for item in items if isinstance(item.tree, Eq)]
+        if len(equations) >= 2:
+            actions.append(entry("system", _t("联立方程…")))
+        if not actions:
+            actions.append(entry("", _t("暂无可用操作"), False, _t("换一种组合")))
+        return _sort_actions(actions)
+
+    def _refresh_selection_panel(self) -> None:
+        if not hasattr(self, "selection_actions_layout"):
+            return
+        while self.selection_actions_layout.count():
+            widget = self.selection_actions_layout.takeAt(0).widget()
+            if widget is not None:
+                widget.deleteLater()
+        existing = {item.item_id for item in self._items}
+        self._picked = [item_id for item_id in self._picked if item_id in existing]
+        items = [self._find_item(item_id) for item_id in self._picked]
+        items = [item for item in items if item is not None]
+        if not items:
+            self.selection_summary.setText(_t("未选择卡片"))
+            self.selection_hint.setText(_t("单击卡片查看可用操作，Shift+单击可多选"))
+            return
+        labels = [_t(_ROLE_LABELS.get(_card_role(item.tree), "表达式")) for item in items]
+        if len(items) == 1:
+            self.selection_summary.setText(_t("已选：{label}").format(label=labels[0]))
+            self.selection_hint.setText(_t("Shift+单击可多选"))
+        else:
+            self.selection_summary.setText(_t("已选 {count} 张：{labels}").format(
+                count=len(items), labels="、".join(labels)))
+            self.selection_hint.setText(_t("右键或点下方按钮执行"))
+        actions = self._selection_actions(self._picked) if len(items) > 1 else self._card_actions(items[0])
+        current_group = None
+        for action in actions:
+            if action["group"] != current_group:
+                current_group = action["group"]
+                heading = QLabel(current_group)
+                heading.setObjectName("count")
+                self.selection_actions_layout.addWidget(heading)
+            button = QPushButton(action["label"])
+            button.setObjectName("toolAction")
+            button.setCursor(Qt.PointingHandCursor)
+            button.setEnabled(action["enabled"])
+            tip = action.get("hint") or ""
+            if not action["enabled"] and action["reason"]:
+                tip = "{}（{}）".format(tip, action["reason"]) if tip else action["reason"]
+            if tip:
+                button.setToolTip(tip)
+            key = action["key"]
+            if key:
+                button.clicked.connect(
+                    lambda _checked=False, name=key: self._run_action(name, list(self._picked)))
+            self.selection_actions_layout.addWidget(button)
+
+    def _on_picked(self, payload: str) -> None:
+        try:
+            values = json.loads(payload)
+        except Exception:
+            values = []
+        self._picked = [str(item) for item in values if isinstance(item, str)]
+        self._refresh_selection_panel()
+        actions = self._selection_actions(self._picked) if len(self._picked) > 1 else []
+        script = "setSelection(" + json.dumps(actions, ensure_ascii=False) + ")"
+        self.view.page().runJavaScript(script)
+
+    def _split_point_line(self, item_ids):
+        point_id = ""
+        line_id = ""
+        for item_id in item_ids:
+            item = self._find_item(item_id)
+            if item is None:
+                continue
+            if isinstance(item.tree, Point):
+                point_id = item_id
+            elif not line_id:
+                line_id = item_id
+        return point_id, line_id
+
+    def _group_members(self, item_id: str) -> list:
+        group = self._groups.get(item_id)
+        if not group:
+            return [item_id]
+        return [item.item_id for item in self._items
+                if self._groups.get(item.item_id) == group]
+
+    def _set_collapsed(self, item_id: str, collapsed: bool) -> None:
+        if collapsed:
+            self._collapsed.add(item_id)
+        else:
+            self._collapsed.discard(item_id)
+        self.view.page().runJavaScript("setCollapsedById({}, {});".format(
+            json.dumps(item_id), "true" if collapsed else "false"))
+
+    def _fold_targets(self, members) -> list:
+        used = set()
+        for member in members:
+            used.update(self._sources.get(member, []))
+        produced = [member for member in members if member not in used]
+        return produced[:-1] if len(produced) > 1 else []
+
+    def _collapse_group(self, item_id: str, collapse: bool = True) -> None:
+        members = self._group_members(item_id)
+        if len(members) < 2:
+            self.status_label.setText(_t("这张卡不属于多卡步骤"))
+            return
+        if collapse:
+            targets = self._fold_targets(members)
+            if not targets:
+                self.status_label.setText(_t("这组没有可折叠的中间步骤"))
+                return
+        else:
+            targets = members
+        for member in targets:
+            self._set_collapsed(member, collapse)
+        self.status_label.setText(
+            _t("已折叠 {count} 张中间步骤卡").format(count=len(targets)) if collapse
+            else _t("已展开 {count} 张卡").format(count=len(targets)))
+
+    def _arrange_groups(self) -> None:
+        groups = {}
+        for item in self._items:
+            group = self._groups.get(item.item_id)
+            if group:
+                groups.setdefault(group, []).append(item.item_id)
+        folded = 0
+        for members in groups.values():
+            if len(members) < 2:
+                continue
+            for member in self._fold_targets(members):
+                if member not in self._collapsed:
+                    self._set_collapsed(member, True)
+                    folded += 1
+        self.status_label.setText(
+            _t("已折叠 {count} 张中间步骤卡").format(count=folded) if folded
+            else _t("没有可折叠的中间步骤"))
+
+    _ROLE_LABEL_KEYS = {"point": "点卡", "line": "直线卡", "curve": "曲线卡",
+                        "expression": "表达式卡", "equation": "方程卡"}
+
+    def _catalog_entries(self) -> list:
+        counts = {}
+        for item in self._items:
+            role = _gate_role(self._role_of(item))
+            counts[role] = counts.get(role, 0) + 1
+        entries = []
+        for key, spec in CONIC_ACTIONS.items():
+            needed = {}
+            for role in spec.roles:
+                if counts.get(role, 0) == 0:
+                    needed[role] = needed.get(role, 0) + 1
+            missing = ["{}{}".format(self._role_label(role),
+                                     " ×{}".format(number) if number > 1 else "")
+                       for role, number in needed.items()]
+            entries.append({
+                "key": key,
+                "label": _t(spec.label),
+                "group": _t(spec.intent),
+                "hint": _t(spec.hint) if spec.hint else "",
+                "aliases": list(spec.aliases),
+                "missing": missing,
+            })
+        order = {_t(intent): index for index, intent in enumerate(INTENT_ORDER)}
+        return sorted(entries, key=lambda entry: order.get(entry["group"], len(order)))
+
+    def _role_label(self, role: str) -> str:
+        return _t(self._ROLE_LABEL_KEYS.get(role, role))
+
+    def _open_action_catalog(self) -> None:
+        from expr_calculator.canvas_tools import ActionCatalogDialog
+
+        dialog = ActionCatalogDialog(self._catalog_entries(), self)
+        self._tool_dialog = dialog
+        dialog.finished.connect(self._clear_tool_dialog)
+        if dialog.exec() == QDialog.Accepted and dialog.result_key:
+            self._run_action(dialog.result_key, list(self._picked))
+
+    def _card_catalog(self) -> list:
+        return [(item.item_id, str(item.tree), _gate_role(self._role_of(item)))
+                for item in self._items]
+
+    def _select_for_spec(self, items, spec):
+        ordered = []
+        remaining = list(items)
+        for role in spec.roles:
+            match = next((item for item in remaining
+                          if _gate_role(self._role_of(item)) == role), None)
+            if match is None:
+                return None
+            ordered.append(match)
+            remaining.remove(match)
+        for role in spec.optional:
+            match = next((item for item in remaining
+                          if _gate_role(self._role_of(item)) == role), None)
+            if match is not None:
+                ordered.append(match)
+                remaining.remove(match)
+        return ordered
+
+    def _open_conic_action(self, key: str, item_ids) -> None:
+        from expr_calculator.canvas_tools import ActionDialog
+        from expr_calculator.conic_actions import ACTIONS
+
+        spec = ACTIONS.get(key)
+        if spec is None:
+            return
+        items = [self._find_item(item_id) for item_id in item_ids]
+        items = [item for item in items if item is not None]
+        chosen = items if spec.any_roles else self._select_for_spec(items, spec)
+        if chosen is None and not spec.any_roles:
+            pool = list(items)
+            for item in self._items:
+                if item not in pool:
+                    pool.append(item)
+            chosen = self._select_for_spec(pool, spec)
+        if chosen is None:
+            missing = [role for role in spec.roles
+                       if not any(_gate_role(self._role_of(item)) == role
+                                  for item in self._items)]
+            if missing:
+                labels = {"point": _t("点卡"), "line": _t("直线卡"),
+                          "curve": _t("曲线卡"), "expression": _t("表达式卡"),
+                          "equation": _t("方程卡")}
+                self.status_label.setText(_t("还需要：{items}").format(
+                    items="、".join(labels.get(role, role) for role in missing)))
+            else:
+                self.status_label.setText(_t("所选卡片与该操作不匹配"))
+            return
+        dialog = ActionDialog(spec, chosen, self, catalog=self._card_catalog())
+        self._tool_dialog = dialog
+        dialog.accepted.connect(lambda: self._apply_conic_action(dialog, spec, chosen))
+        dialog.finished.connect(self._clear_tool_dialog)
+        dialog.open()
+
+    def _replace_with_result(self, target: CanvasItem, tree, sources, method: str) -> None:
+        target.tree = tree
+        self._update_item(target)
+        self._assign_origin([target.item_id], sources, method)
+        self._push_history()
+        hints = self._next_step_hint([target.item_id])
+        self.status_label.setText(_t("已用{method}改写目标卡").format(method=method)
+                                  + (_t(" · 下一步：{hint}").format(hint=hints) if hints else ""))
+
+    _NEXT_STEP_PREFERENCE = {
+        "expression": ("extremum", "factor", "relation_reduce", "vieta"),
+        "equation": ("factor", "extremum"),
+        "curve": ("focal", "parametrization"),
+        "line": ("fixed",),
+        "point": ("split_point", "point_pair", "ratio_point"),
+    }
+
+    def _next_step_hint(self, item_ids) -> str:
+        hints = []
+        for item_id in item_ids:
+            item = self._find_item(item_id)
+            if item is None:
+                continue
+            role = _gate_role(self._role_of(item))
+            available = {entry["key"]: entry for entry in self._card_actions(item)
+                         if entry["enabled"]}
+            number = self._item_number(item_id)
+            for key in self._NEXT_STEP_PREFERENCE.get(role, ()):
+                entry = available.get(key)
+                if entry is None:
+                    continue
+                if key == "fixed" and not _has_free_parameters(item.tree):
+                    continue
+                hints.append(_t("{ref} 可{action}").format(
+                    ref="#{}".format(number) if number else "",
+                    action=entry["label"].rstrip("…")))
+                break
+            if len(hints) >= 2:
+                break
+        return "；".join(hints)
+
+    def _apply_conic_action(self, dialog, spec, items) -> None:
+        trees = []
+        titles = []
+        guards = []
+        checks = []
+        for entry in dialog.selected:
+            try:
+                tree = from_sympy(entry.expression, ordered=True)
+            except Exception:
+                continue
+            trees.append(tree)
+            titles.append(entry.title)
+            guards.append(entry.guards)
+            checks.append(entry.check)
+        if not trees:
+            return
+        options = getattr(dialog, "options", {}) or {}
+        if str(options.get("target_mode") or "").startswith("覆盖") and len(trees) == 1:
+            target = next((item for item in items
+                           if _has_intersection_symbols(item.tree)), None)
+            if target is not None:
+                sources = [item.item_id for item in items if item.item_id != target.item_id]
+                self._replace_with_result(target, trees[0], sources, spec.label)
+                return
+        created = self._add_tool_results(trees, titles, [item.item_id for item in items],
+                                         spec.label, guards, checks)
+        hints = self._next_step_hint(created or [])
+        if hints:
+            self.status_label.setText(_t("已添加 {count} 张卡片 · 下一步：{hint}").format(
+                count=len(created or []), hint=hints))
+
+    def _run_action(self, key: str, item_ids) -> None:
+        if isinstance(item_ids, str):
+            try:
+                item_ids = json.loads(item_ids)
+                if isinstance(item_ids, str):
+                    item_ids = json.loads(item_ids)
+            except Exception:
+                item_ids = []
+        ids = [str(item) for item in item_ids if isinstance(item, str)]
+        ids = [item for item in ids if self._find_item(item) is not None]
+        if not key:
+            return
+        if key in CONIC_KEYS:
+            self._open_conic_action(key, ids)
+            return
+        if not ids:
+            return
+        if key == "factor":
+            self._on_factor_item(ids[0])
+        elif key == "store":
+            self._store_card(ids[0])
+        elif key == "collapse_group":
+            self._collapse_group(ids[0], True)
+        elif key == "expand_group":
+            self._collapse_group(ids[0], False)
+
     def _update_count(self) -> None:
         self.count_label.setText(_t("{count} 个表达式").format(count=len(self._items)))
         self._refresh_workflow()
@@ -5045,104 +5493,29 @@ class MainWindow(QMainWindow):
         self._add_item(tree)
         self.input.setFocus()
 
-    def _on_vieta(self, item_id: str) -> None:
-        from expr_calculator.canvas_tools import VietaDialog
-
-        target = self._find_item(item_id)
-        if target is None:
-            return
-        dialog = VietaDialog(self._items, target, self)
-        self._tool_dialog = dialog
-        dialog.accepted.connect(
-            lambda: self._apply_vieta(
-                dialog.result_tree, dialog.replace,
-                dialog.target_item.item_id, dialog.line_item.item_id,
-                dialog.curve_item.item_id))
-        dialog.finished.connect(self._clear_tool_dialog)
-        dialog.open()
-
-    def _add_tool_results(self, trees, titles, sources, method: str = "") -> None:
+    def _add_tool_results(self, trees, titles, sources, method: str = "",
+                          guards=None, checks=None) -> None:
         item_ids = []
         for index, tree in enumerate(trees or []):
             title = titles[index] if index < len(titles or []) else ""
-            item_ids.append(self._add_item(tree, title=title))
+            item_guards = guards[index] if guards and index < len(guards) else None
+            item_check = checks[index] if checks and index < len(checks) else None
+            item_ids.append(self._add_item(tree, title=title, guards=item_guards,
+                                           check=item_check))
         self._assign_origin(item_ids, sources, method)
         self.status_label.setText(
             _t("已添加 {count} 张卡片").format(count=len(item_ids)))
+        return item_ids
 
     def _on_point_pair(self, first_id: str, second_id: str) -> None:
-        from expr_calculator.canvas_tools import PointPairDialog
-
-        first = self._find_item(first_id)
-        second = self._find_item(second_id)
-        if first is None or second is None:
-            return
-        if not isinstance(first.tree, Point) or not isinstance(second.tree, Point):
-            return
-        dialog = PointPairDialog(
-            (first.tree.x.to_sympy(), first.tree.y.to_sympy()),
-            (second.tree.x.to_sympy(), second.tree.y.to_sympy()), self)
-        self._tool_dialog = dialog
-        dialog.accepted.connect(
-            lambda: self._add_tool_results(
-                dialog.result_trees, dialog.result_titles,
-                [first_id, second_id], _t("两点操作")))
-        dialog.finished.connect(self._clear_tool_dialog)
-        dialog.open()
+        self._run_action("point_pair", [first_id, second_id])
 
     def _on_point_line(self, point_id: str, line_id: str) -> None:
-        from expr_calculator.canvas_tools import PointLineDialog
-
-        point_item = self._find_item(point_id)
-        line_item = self._find_item(line_id)
-        if point_item is None or line_item is None:
-            return
-        if not isinstance(point_item.tree, Point):
-            return
-        dialog = PointLineDialog(
-            (point_item.tree.x.to_sympy(), point_item.tree.y.to_sympy()),
-            str(line_item.tree), self)
-        self._tool_dialog = dialog
-        dialog.accepted.connect(
-            lambda: self._add_tool_results(
-                dialog.result_trees, dialog.result_titles,
-                [point_id, line_id], _t("点与直线操作")))
-        dialog.finished.connect(self._clear_tool_dialog)
-        dialog.open()
-
-    def _on_fixed_point(self, item_id: str) -> None:
-        from expr_calculator.canvas_tools import FixedPointDialog
-
-        dialog = FixedPointDialog(self._items, self, self._find_item(item_id))
-        self._tool_dialog = dialog
-        dialog.accepted.connect(
-            lambda: self._apply_fixed_points(
-                dialog.points, dialog.lines,
-                dialog.line_item.item_id, dialog.relation_item.item_id))
-        dialog.finished.connect(self._clear_tool_dialog)
-        dialog.open()
+        self._run_action("point_line", [point_id, line_id])
 
     def _clear_tool_dialog(self, *_args) -> None:
         self._tool_dialog = None
         self._add_dialog = None
-
-    def _apply_vieta(self, tree, replace: bool, target_id: str,
-                     line_id: str, curve_id: str) -> None:
-        if tree is None:
-            return
-        target = self._find_item(target_id)
-        if replace and target is not None:
-            target.tree = tree
-            self._update_item(target)
-            self._assign_origin([target_id], [line_id, curve_id], _t("韦达代入"))
-            self._push_history()
-            self.status_label.setText(_t("已用韦达定理化简"))
-            return
-        base = self._titles.get(target_id, "") if target is not None else ""
-        title = _t("{title} · 韦达").format(title=base) if base else _t("韦达化简")
-        new_id = self._add_item(tree, title=title)
-        self._assign_origin([new_id], [target_id, line_id, curve_id], _t("韦达代入"))
-        self.status_label.setText(_t("已生成韦达化简结果"))
 
     def _on_factor_item(self, item_id: str) -> None:
         item = self._find_item(item_id)
@@ -5165,19 +5538,6 @@ class MainWindow(QMainWindow):
         self._push_history()
         self._refresh_workflow()
         self.status_label.setText(_t("已因式分解"))
-
-    def _apply_fixed_points(self, points, lines, line_id: str, relation_id: str) -> None:
-        item_ids = []
-        for line in lines:
-            item_ids.append(self._add_item(
-                from_sympy(sympy.Eq(line, 0, evaluate=False)),
-                title=_t("分支直线")))
-        for x, y in points:
-            item_ids.append(self._add_item(
-                from_sympy(sympy.Tuple(x, y)), title=_t("定点")))
-        self._assign_origin(item_ids, [line_id, relation_id], _t("含参定点"))
-        self.status_label.setText(
-            _t("已加入 {count} 张卡片").format(count=len(item_ids)))
 
     def _on_common_equation(self) -> None:
         dialog = CommonEquationDialog(self)
@@ -5255,25 +5615,7 @@ class MainWindow(QMainWindow):
         self.status_label.setText(_t("已用选中部分生成新卡片"))
 
     def _on_expression_pair(self, dragged_id: str, target_id: str) -> None:
-        dragged = self._find_item(dragged_id)
-        target = self._find_item(target_id)
-        if dragged is None or target is None:
-            return
-        if not isinstance(dragged.tree, Expr) or not isinstance(target.tree, Expr):
-            return
-        if isinstance(dragged.tree, (Eq, Point)) or isinstance(target.tree, (Eq, Point)):
-            return
-        dialog = ExpressionPairDialog(target.tree, dragged.tree, self)
-        self._pair_dialog = dialog
-        dialog.accepted.connect(lambda: self._apply_expression_pair(dialog))
-        dialog.finished.connect(self._clear_pair_dialog)
-        dialog.open()
-
-    def _apply_expression_pair(self, dialog) -> None:
-        if dialog.result_tree is None:
-            return
-        self._add_item(dialog.result_tree)
-        self.status_label.setText(_t("已用 A、B 组合生成新卡片"))
+        self._run_action("expression_pair", [target_id, dragged_id])
 
     def _clear_pair_dialog(self, *_args) -> None:
         self._pair_dialog = None
@@ -5358,6 +5700,8 @@ class MainWindow(QMainWindow):
         title: str = "",
         x=None,
         y=None,
+        guards=None,
+        check=None,
     ) -> None:
         item_id = f"c{self._next_item_id}"
         self._next_item_id += 1
@@ -5367,6 +5711,10 @@ class MainWindow(QMainWindow):
             self._collapsed.add(item_id)
         if title:
             self._titles[item_id] = title
+        if guards:
+            self._guards[item_id] = list(guards)
+        if check is not None:
+            self._checks[item_id] = bool(check)
         colored, info, _ = self._store_item(item)
         payload = {
             "id": item_id,
@@ -5381,12 +5729,20 @@ class MainWindow(QMainWindow):
             "group": self._groups.get(item_id, ""),
             "color": self._group_color(self._groups.get(item_id, "")),
             "origin": self._origin_text(item_id),
+            "caption": self._card_caption(item),
+            "actions": self._card_actions(item),
+            "guards": self._guards.get(item_id, []),
+            "check": self._check_text(item_id),
+            "group_size": len(self._group_members(item_id)),
         }
         if x is not None and y is not None:
             payload["x"] = float(x)
             payload["y"] = float(y)
         script = "addItem(" + json.dumps(payload, ensure_ascii=False) + ")"
         self.view.page().runJavaScript(script)
+        self._bump_items()
+        self._refresh_card_actions(skip=item_id)
+        self._refresh_selection_panel()
         self._update_count()
         return item_id
 
@@ -5455,38 +5811,19 @@ class MainWindow(QMainWindow):
         self._titles.pop(item_id, None)
         self._groups.pop(item_id, None)
         self._sources.pop(item_id, None)
+        self._guards.pop(item_id, None)
+        self._checks.pop(item_id, None)
         self.view.page().runJavaScript("removeItem(" + json.dumps(item_id) + ")")
         self._clear_selection()
+        self._bump_items()
+        self._refresh_card_actions()
+        self._refresh_selection_panel()
         self._update_count()
         self._push_history()
         self.status_label.setText(_t("已删除卡片"))
 
     def _on_system_requested(self, first_id: str, second_id: str) -> None:
-        first = self._find_item(first_id)
-        second = self._find_item(second_id)
-        if first is None or second is None:
-            return
-        if not isinstance(first.tree, Eq) or not isinstance(second.tree, Eq):
-            return
-        dialog = SystemDialog([first.tree, second.tree], self)
-        self._system_dialog = dialog
-        dialog.accepted.connect(
-            lambda: self._add_system_cards(dialog.result_cards, first_id, second_id))
-        dialog.finished.connect(self._clear_system_dialog)
-        dialog.open()
-
-    def _clear_system_dialog(self, *_args) -> None:
-        self._system_dialog = None
-
-    def _add_system_cards(self, cards, first_id: str, second_id: str) -> None:
-        if not cards:
-            return
-        item_ids = [
-            self._add_item(tree, note=note, title=note) for tree, note in cards
-        ]
-        self._assign_origin(item_ids, [first_id, second_id], _t("韦达定理"))
-        self._group_item_ids = set(item_ids)
-        self.status_label.setText(_t("已添加 {count} 张联立结果卡片").format(count=len(cards)))
+        self._run_action("system", [first_id, second_id])
 
     def _add_solution_cards(self, roots, source_id: str) -> None:
         if not roots:
@@ -5738,6 +6075,8 @@ class MainWindow(QMainWindow):
             + json.dumps(str(item.tree)) + ")"
         )
         self.view.page().runJavaScript(script)
+        self._refresh_card_actions()
+        self._refresh_selection_panel()
         if select_id:
             self._on_selection(item.item_id, select_id)
 
@@ -5934,9 +6273,15 @@ class MainWindow(QMainWindow):
                 "group": self._groups.get(item.item_id, ""),
                 "color": self._group_color(self._groups.get(item.item_id, "")),
                 "origin": self._origin_text(item.item_id),
+                "caption": self._card_caption(item),
+                "actions": self._card_actions(item),
+                "guards": self._guards.get(item.item_id, []),
+                "check": self._check_text(item.item_id),
             })
         script = "setCanvas(" + json.dumps(payload, ensure_ascii=False) + ")"
         self.view.page().runJavaScript(script)
+        self._picked = []
+        self._refresh_selection_panel()
 
     def export_state(self) -> dict:
         items = []
@@ -5953,6 +6298,8 @@ class MainWindow(QMainWindow):
                 "group": self._groups.get(item.item_id, ""),
                 "color": self._group_color(self._groups.get(item.item_id, "")),
                 "origin": self._origin_text(item.item_id),
+                "guards": list(self._guards.get(item.item_id, [])),
+                "check": self._checks.get(item.item_id),
             })
         return {"items": items, "next_id": self._next_item_id,
                 "groups": dict(self._groups), "sources": dict(self._sources),
@@ -5974,6 +6321,8 @@ class MainWindow(QMainWindow):
     def _apply_state(self, state) -> None:
         self._items = []
         self._titles = {}
+        self._guards = {}
+        self._checks = {}
         self._collapsed = set()
         self._item_infos = {}
         self._item_maps = {}
@@ -6013,6 +6362,11 @@ class MainWindow(QMainWindow):
                 self._titles[item_id] = title
             if entry.get("collapsed"):
                 self._collapsed.add(item_id)
+            saved_guards = entry.get("guards")
+            if isinstance(saved_guards, list) and saved_guards:
+                self._guards[item_id] = [str(item) for item in saved_guards]
+            if isinstance(entry.get("check"), bool):
+                self._checks[item_id] = entry.get("check")
             digits = item_id[1:] if item_id.startswith("c") else item_id
             if digits.isdigit():
                 self._next_item_id = max(self._next_item_id, int(digits) + 1)
@@ -6060,11 +6414,19 @@ class MainWindow(QMainWindow):
             self.status_label.setText(_t("有 {count} 张卡片无法恢复").format(count=skipped))
 
     @Slot(bool)
+    def _set_font_size(self, value: int) -> None:
+        self.font_size = int(value)
+        if self._page_loaded:
+            self.view.page().runJavaScript("setFontSize({})".format(self.font_size))
+
     def _on_page_loaded(self, ok: bool) -> None:
         if not ok:
             self.status_label.setText(_t("页面加载失败，请检查 ../mathjax/es5/tex-svg.js 是否存在。"))
             return
         self._page_loaded = True
+        self.view.page().runJavaScript("setFontSize({})".format(self.font_size))
+        self._picked = []
+        self._refresh_selection_panel()
         if self._pending_state is not None:
             state = self._pending_state
             self._pending_state = None
@@ -6087,13 +6449,17 @@ class MainWindow(QMainWindow):
     def retranslate(self) -> None:
         self.setWindowTitle(_t("表达式画布 — 分层着色、节点操作与拖拽布局"))
         self.toolbox_title.setText(_t("工具箱"))
+        self.selection_title.setText(_t("选择"))
+        self.actions_title.setText(_t("画布"))
         self.undo_button.setText(_t("撤销"))
         self.clear_button.setText(_t("清空计算区"))
+        self.arrange_button.setText(_t("整理画布（折叠中间步骤）"))
+        self.catalog_button.setText(_t("全部操作（Ctrl+K）"))
         self.redo_button.setText(_t("重做"))
         self.properties_title.setText(_t("属性"))
-        self.bottom_tabs.setTabText(0, _t("表达式属性"))
-        self.bottom_tabs.setTabText(1, _t("操作历史记录"))
-        self.bottom_tabs.setTabText(2, _t("计算流程记录"))
+        self.bottom_tabs.setTabText(0, _t("选中内容"))
+        self.bottom_tabs.setTabText(1, _t("解题记录"))
+        self.font_label.setText(_t("字号"))
         self._update_count()
         self.status_label.setText("")
         if not MATHJAX_FILE.exists():

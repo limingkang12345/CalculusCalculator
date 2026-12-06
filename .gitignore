@@ -15,3 +15,4 @@ mkdocs.yml
 test
 test.py
 replace.py
+i18n/update_translations.py
