@@ -127,12 +127,21 @@
             return ['{' + text.slice(pos, end) + '}', end];
         }
 
+        const FUNCTION_NAMES = [
+            'sin', 'cos', 'tan', 'cot', 'sec', 'csc',
+            'arcsin', 'arccos', 'arctan', 'sinh', 'cosh', 'tanh',
+            'log', 'ln', 'lim', 'exp', 'max', 'min', 'gcd', 'lcm'
+        ];
+
         function normalizeLatex(src) {
             if (!src) return '';
             let text = src;
             for (const legacy in LEGACY_COMMANDS) {
                 text = text.split(legacy).join(LEGACY_COMMANDS[legacy]);
             }
+            text = text.replace(/\\operatorname\*?\{([A-Za-z]+)\}/g, function (_match, name) {
+                return FUNCTION_NAMES.indexOf(name) >= 0 ? '\\' + name : name;
+            });
             const out = [];
             let pos = 0;
             while (pos < text.length) {
@@ -155,7 +164,7 @@
                         out.push(text[pos]); pos++;
                     }
                     const group = readLatexGroup(text, pos);
-                    out.push(group[0]); pos = group[1];
+                    out.push(normalizeLatex(group[0])); pos = group[1];
                 }
             }
             return out.join('');

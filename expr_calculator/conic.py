@@ -10,6 +10,18 @@ import random
 
 import sympy
 
+from expr_calculator.conic_core import derive, transform
+from expr_calculator.conic_core.decide import check_instances
+from expr_calculator.conic_core.decide import decide as decide_expression
+from expr_calculator.conic_core.guards import (
+    GuardSet,
+    guard_holds,
+    nonzero_guard,
+    positive_guard,
+)
+from expr_calculator.conic_core.ideal import ConstraintSet, IdealError
+from expr_calculator.conic_core.extremum import extremum as extremum_kernel
+from expr_calculator.conic_core.extremum import range_of as range_of_kernel
 from expr_calculator.expr_tree import parse_sympy
 
 
@@ -40,6 +52,23 @@ def _is_zero(expr) -> bool:
         return sympy.simplify(expr) == 0
     except Exception:
         return False
+
+
+def _is_unit(expr) -> bool:
+    try:
+        return sympy.simplify(sympy.Abs(sympy.sympify(expr))) == 1
+    except Exception:
+        return False
+
+
+def _number_value(expression, values):
+    try:
+        number = complex(sympy.N(sympy.sympify(expression).subs(values)))
+    except Exception:
+        return None
+    if abs(number.imag) > 1e-9:
+        return None
+    return number.real
 
 
 def _real_number(value) -> bool:
@@ -82,11 +111,11 @@ class Conic:
 
     def _classify(self):
         a, b, c = self.A, self.B, self.C
-        if _is_zero(a) and _is_zero(c):
-            raise ConicError("方程不是二次曲线")
         if not _is_zero(b):
             self.kind = "quadratic"
             return
+        if _is_zero(a) and _is_zero(c):
+            raise ConicError("方程不是二次曲线")
         if _is_zero(a) or _is_zero(c):
             self.kind = "parabola"
             self.p = self._parabola_parameter()
@@ -155,6 +184,65 @@ class Conic:
     def latex(self) -> str:
         return sympy.latex(self.expression)
 
+    def polar(self, point):
+        return Line.from_expression(derive.polar_expression(self, point))
+
+    def tangent_at(self, point):
+        if not derive.is_on_conic(self, point):
+            raise ConicError("该点不在曲线上：极线是切点弦，不是切线")
+        return Line.from_expression(derive.polar_expression(self, point))
+
+    def chord_with_midpoint(self, point):
+        return Line.from_expression(
+            derive.chord_through_midpoint_expression(self, point))
+
+    def tangent_points(self, point):
+        line = self.polar(point)
+        return Chord(self, line).roots()
+
+    def focal_elements(self):
+        return derive.focal_elements(self)
+
+    def focal_radius(self, point):
+        return derive.focal_radius(self, point)
+
+    def parametrization(self):
+        return derive.parametrization(self)
+
+    def translated(self, origin):
+        return Conic(transform.translate(self.expression, origin))
+
+    def homogenized_at(self, origin, linear_form):
+        shifted = transform.translate(self.expression, origin)
+        return transform.homogenize(shifted, linear_form)
+
+    def combination(self, other, lam):
+        return Conic(derive.combination(self, other, lam))
+
+    def lambda_through(self, other, point):
+        return derive.lambda_through(self, other, point)
+
+    def intersect(self, other):
+        """两条二次曲线的公共点；要求二次部分成比例，使两式相减得到直线。"""
+        pairs = ((self.A, other.A), (self.B, other.B), (self.C, other.C))
+        if not (_is_zero(self.A * other.B - other.A * self.B)
+                and _is_zero(self.B * other.C - other.B * self.C)
+                and _is_zero(self.A * other.C - other.A * self.C)):
+            raise UnsupportedCase("两条曲线不共二次部分，公共点需先用曲线系降次")
+        ratio = None
+        for first, second in pairs:
+            if not _is_zero(second):
+                ratio = sympy.simplify(first / second)
+                break
+        if ratio is None:
+            raise UnsupportedCase("两条曲线都没有二次项")
+        line_expression = sympy.expand(self.expression - ratio * other.expression)
+        try:
+            line = Line.from_expression(line_expression)
+        except ConicError as exc:
+            raise UnsupportedCase("两条曲线的差不是一次式，公共点不止两个") from exc
+        return Chord(self, line).roots()
+
     def __repr__(self) -> str:
         return "Conic({})".format(self.expression)
 
@@ -186,7 +274,10 @@ class Line:
 
     @classmethod
     def from_text(cls, text: str):
-        expression = parse_sympy(text)
+        return cls.from_expression(parse_sympy(text))
+
+    @classmethod
+    def from_expression(cls, expression):
         if isinstance(expression, sympy.Eq):
             expression = expression.lhs - expression.rhs
         if not isinstance(expression, sympy.Expr):
@@ -201,12 +292,23 @@ class Line:
         a = poly.coeff_monomial(X)
         b = poly.coeff_monomial(Y)
         c = poly.coeff_monomial(1)
-        if not _is_zero(b):
+        if _is_zero(b):
+            if _is_zero(a):
+                raise ConicError("直线方程无效")
+            return cls(expression, Y, "vertical", offset=sympy.simplify(-c / a))
+        if _is_zero(a):
             return cls(expression, X, "slope", slope=sympy.simplify(-a / b),
                        intercept=sympy.simplify(-c / b))
-        if not _is_zero(a):
-            return cls(expression, Y, "vertical", offset=sympy.simplify(-c / a))
-        raise ConicError("直线方程无效")
+        slope = sympy.simplify(-a / b)
+        inverse = sympy.simplify(-b / a)
+        if _is_unit(b) and not _is_unit(a):
+            return cls(expression, X, "slope", slope=slope,
+                       intercept=sympy.simplify(-c / b))
+        if _is_unit(a) and not _is_unit(b):
+            return cls(expression, Y, "inverse", inverse_slope=inverse,
+                       offset=sympy.simplify(-c / a))
+        return cls(expression, X, "slope", slope=slope,
+                   intercept=sympy.simplify(-c / b))
 
     def substitute(self, expression):
         if self.kind == "slope":
@@ -266,6 +368,7 @@ class Chord:
         self.root_gap_squared = sympy.simplify(self.delta / self.A**2)
         self.root_gap = sympy.simplify(sympy.sqrt(self.root_gap_squared))
         self._root_map = self._build_root_map()
+        self._constraint_set = None
 
     def _build_root_map(self):
         line = self.line
@@ -281,6 +384,24 @@ class Chord:
     def equation(self):
         return sympy.Eq(self.A * self.variable**2 + self.B * self.variable
                         + self.C, 0, evaluate=False)
+
+    def roots(self):
+        try:
+            solutions = sympy.solve(sympy.Eq(self.polynomial.as_expr(), 0), self.variable)
+        except Exception as exc:
+            raise ConicError("交点求解失败") from exc
+        points = []
+        for root in solutions:
+            if self.line.kind == "slope":
+                points.append((sympy.simplify(root),
+                               sympy.simplify(self.line.slope * root + self.line.intercept)))
+            elif self.line.kind == "inverse":
+                points.append((sympy.simplify(self.line.inverse_slope * root
+                                              + self.line.offset),
+                               sympy.simplify(root)))
+            else:
+                points.append((self.line.offset, sympy.simplify(root)))
+        return points
 
     def equation_latex(self) -> str:
         name = "x" if self.variable is X else "y"
@@ -310,43 +431,200 @@ class Chord:
             name, name, sympy.latex(self.root_product),
             sympy.latex(self.delta))
 
-    def _reduce_symmetric(self, expression):
-        try:
-            expanded = sympy.expand(expression)
+    def constraint_set(self) -> ConstraintSet:
+        if self._constraint_set is None:
             quadratic = self.A * U1**2 + self.B * U1 + self.C
-            remainder = sympy.rem(expanded, quadratic, U1)
-            remainder = sympy.rem(remainder, quadratic.subs(U1, U2), U2)
-            poly = sympy.Poly(sympy.expand(remainder), U1, U2)
-        except (sympy.PolynomialError, sympy.GeneratorsNeeded) as exc:
-            raise UnsupportedCase("目标式无法化为交点坐标的多项式") from exc
-        constant = poly.coeff_monomial(1)
-        first = poly.coeff_monomial(U1)
-        second = poly.coeff_monomial(U2)
-        product = poly.coeff_monomial(U1 * U2)
-        if not _is_zero(first - second):
-            raise NonSymmetricExpression("该式关于两个交点不对称（如斜率比），当前版本暂不支持韦达消元")
-        return sympy.simplify(constant + first * self.root_sum + product * self.root_product)
+            guards = GuardSet()
+            guards.add(positive_guard(self.delta, "判别式"))
+            guards.add(nonzero_guard(self.A, "二次项系数"))
+            self._constraint_set = ConstraintSet(
+                equations=[quadratic, quadratic.subs(U1, U2)],
+                variables=[U1, U2],
+                saturations=[U1 - U2],
+                guards=guards,
+                label="联立韦达")
+        return self._constraint_set
 
-    def reduce(self, expression):
-        prepared = expression.subs(self._root_map)
+    def guards(self) -> GuardSet:
+        self.constraint_set().prepare()
+        return self.constraint_set().guards
+
+    def _map(self, expression):
+        expr = sympy.sympify(expression)
+        if isinstance(expr, sympy.Eq):
+            return sympy.Eq(expr.lhs.subs(self._root_map),
+                            expr.rhs.subs(self._root_map), evaluate=False)
+        return expr.subs(self._root_map)
+
+    @staticmethod
+    def _unwrap(expression):
+        if isinstance(expression, sympy.Eq):
+            return expression.lhs - expression.rhs
+        return expression
+
+    def normal_form(self, expression):
+        return self.constraint_set().normal_form(self._unwrap(self._map(expression)))
+
+    def reduce(self, expression, difference=None):
+        prepared = self._unwrap(self._map(expression))
+        normal = self.constraint_set().normal_form(prepared)
+        if normal.solved:
+            return sympy.simplify(normal.value)
+        if difference is not None:
+            shifted = self._difference_value(prepared, sympy.sympify(difference))
+            if shifted is not None:
+                return shifted
+        raise NonSymmetricExpression(
+            "该式关于两个交点不对称（如斜率比、x1-x2），单独取值无意义："
+            "请再给一条条件式（例如 k1=λk2）与它一起判定")
+
+    def _difference_value(self, prepared, difference):
         numerator, denominator = sympy.fraction(sympy.together(prepared))
-        reduced_numerator = self._reduce_symmetric(numerator)
-        reduced_denominator = self._reduce_symmetric(denominator)
-        if _is_zero(reduced_denominator):
-            raise ConicError("代入韦达定理后分母恒为 0")
-        return sympy.simplify(reduced_numerator / reduced_denominator)
+        swap = {U1: U2, U2: U1}
+        if sympy.simplify(denominator - denominator.subs(swap, simultaneous=True)) != 0:
+            return None
+        numerator_swap = numerator.subs(swap, simultaneous=True)
+        symmetric = sympy.expand((numerator + numerator_swap) / 2)
+        antisymmetric = sympy.expand((numerator - numerator_swap) / 2)
+        coefficient = sympy.Integer(0)
+        if antisymmetric != 0:
+            quotient = sympy.cancel(antisymmetric / (U1 - U2))
+            quotient_numerator, quotient_denominator = sympy.fraction(quotient)
+            if quotient_denominator != 1:
+                return None
+            reduced = self.constraint_set().normal_form(quotient_numerator)
+            if not reduced.solved:
+                return None
+            coefficient = reduced.value
+        symmetric_value = self.constraint_set().normal_form(symmetric)
+        denominator_value = self.constraint_set().normal_form(denominator)
+        if not (symmetric_value.solved and denominator_value.solved):
+            return None
+        if sympy.simplify(denominator_value.value) == 0:
+            return None
+        value = (symmetric_value.value + coefficient * difference) / denominator_value.value
+        return sympy.simplify(value.subs(difference ** 2, self.delta / self.A ** 2))
 
     def relation(self, expression):
-        prepared = expression.subs(self._root_map)
-        numerator, denominator = sympy.fraction(sympy.together(prepared))
-        reduced_numerator = self._reduce_symmetric(numerator)
-        reduced_denominator = self._reduce_symmetric(denominator)
-        if _is_zero(reduced_denominator):
-            raise ConicError("条件的通分分母恒为 0")
-        combined = sympy.together(reduced_numerator / reduced_denominator)
-        final_numerator, final_denominator = sympy.fraction(combined)
-        return sympy.factor(sympy.simplify(final_numerator)), sympy.factor(
-            sympy.simplify(final_denominator))
+        prepared = self._unwrap(self._map(expression))
+        normal = self.constraint_set().normal_form(prepared)
+        if normal.solved:
+            combined = sympy.together(normal.value)
+            numerator, denominator = sympy.fraction(combined)
+            if _is_zero(numerator):
+                return sympy.Integer(0), sympy.Integer(1)
+            return (sympy.factor(sympy.simplify(numerator)),
+                    sympy.factor(sympy.simplify(denominator)))
+        try:
+            factors = self.constraint_set().eliminate(prepared)
+        except IdealError as exc:
+            raise ConicError(str(exc)) from exc
+        if factors == [sympy.Integer(1)]:
+            raise ConicError("该条件与联立结果矛盾：约束下没有可行的参数取值")
+        if not factors:
+            return sympy.Integer(0), sympy.Integer(1)
+        return sympy.factor(sympy.Mul(*factors)), sympy.Integer(1)
+
+    def decide(self, expression):
+        return decide_expression(self._map(expression), self.constraint_set())
+
+    def gap(self):
+        return sympy.simplify(sympy.sqrt(self.delta) / sympy.Abs(self.A))
+
+    def length(self):
+        line = self.line
+        if line.kind == "slope":
+            factor = sympy.sqrt(line.slope**2 + 1)
+        elif line.kind == "inverse":
+            factor = sympy.sqrt(line.inverse_slope**2 + 1)
+        else:
+            factor = sympy.Integer(1)
+        return sympy.simplify(factor * self.gap())
+
+    def _numeric_roots(self, values):
+        try:
+            coefficients = [sympy.N(item.subs(values)) for item in (self.A, self.B, self.C)]
+        except Exception:
+            return None
+        probe = sympy.Symbol("_probe")
+        try:
+            poly = sympy.Poly(coefficients[0] * probe**2 + coefficients[1] * probe
+                              + coefficients[2], probe)
+            roots = poly.nroots()
+        except Exception:
+            return None
+        real = []
+        for root in roots:
+            number = complex(root)
+            if abs(number.imag) > 1e-9:
+                continue
+            real.append(number.real)
+        if len(real) != 2:
+            return None
+        real.sort()
+        return real
+
+    def _assignment(self, roots, values):
+        first, second = roots
+        line = self.line
+        if line.kind == "slope":
+            x1, x2 = first, second
+            y1 = _number_value(line.slope * first + line.intercept, values)
+            y2 = _number_value(line.slope * second + line.intercept, values)
+        elif line.kind == "inverse":
+            y1, y2 = first, second
+            x1 = _number_value(line.inverse_slope * first + line.offset, values)
+            x2 = _number_value(line.inverse_slope * second + line.offset, values)
+        else:
+            x1 = x2 = _number_value(line.offset, values)
+            y1, y2 = first, second
+        if None in (x1, x2, y1, y2):
+            return None
+        return {X1: x1, Y1: y1, X2: x2, Y2: y2}
+
+    def numeric_instances(self, count=3, seed=0):
+        rng = random.Random(seed)
+        self.constraint_set().prepare()
+        parameters = list(self.constraint_set().parameters)
+        guards = list(self.constraint_set().guards)
+        instances = []
+        attempts = 0
+        while len(instances) < count and attempts < 300:
+            attempts += 1
+            values = {}
+            for parameter in parameters:
+                numerator = rng.randint(-8, 8)
+                denominator = rng.choice([1, 1, 2, 3])
+                values[parameter] = sympy.Rational(numerator, denominator)
+            if any(guard_holds(guard, values) is not True for guard in guards):
+                continue
+            roots = self._numeric_roots(values)
+            if roots is None:
+                continue
+            assignment = self._assignment(roots, values)
+            if assignment is None:
+                continue
+            instances.append((values, assignment))
+        return instances
+
+    def verify(self, expression, expected=None, count=3, seed=0):
+        if expected is None:
+            try:
+                result = self.reduce(expression)
+            except ConicError as exc:
+                return {"ok": None, "reason": str(exc)}
+        else:
+            result = sympy.sympify(expected)
+        return check_instances(expression, result,
+                               self.numeric_instances(count, seed))
+
+    def range_of(self, parameter, values=None):
+        return range_of_kernel(parameter, list(self.guards()), values)
+
+    def extremum(self, expression, parameter, mode="max", interval=None):
+        return extremum_kernel(expression, parameter, list(self.guards()),
+                               interval, mode)
+
 
     def area_squared(self, point):
         if self.delta.is_number and self.delta.is_negative:
@@ -486,52 +764,13 @@ def satisfies(constraint, values):
         return None
 
 
-def extremum(expression, parameter, constraint=None, mode="max"):
-    """在约束下求单参数表达式的极值（有限个驻点 + 约束边界）。"""
-    derivative = sympy.simplify(sympy.diff(expression, parameter))
-    candidates = []
-    try:
-        roots = sympy.solve(sympy.Eq(derivative, 0), parameter)
-    except Exception:
-        roots = []
-    for root in roots:
-        value = _substitute(expression, {parameter: root})
-        if not _real_number(value):
-            continue
-        state = satisfies(constraint, {parameter: root})
-        if state is False:
-            continue
-        candidates.append((root, value, "stationary"))
+def extremum(expression, parameter, constraint=None, mode="max", guards=(),
+             interval=None):
+    """在约束下求单参数表达式的极值（驻点、区间端点与前提过滤）。"""
+    combined = list(guards)
     if constraint is not None:
-        boundary = None
-        try:
-            base = constraint
-            if getattr(constraint, "is_Relational", False):
-                base = constraint.lhs - constraint.rhs
-            boundary = sympy.solve(sympy.Eq(base, 0), parameter)
-        except Exception:
-            boundary = None
-        for root in boundary or []:
-            value = sympy.limit(expression, parameter, root)
-            if not _real_number(value):
-                continue
-            candidates.append((root, sympy.simplify(value), "boundary"))
-    if not candidates:
-        raise ConicError("没有找到满足条件的极值点")
-    def key(item):
-        try:
-            return float(sympy.N(sympy.re(item[1])))
-        except Exception:
-            return float("-inf")
-    chosen = max(candidates, key=key) if mode == "max" else min(candidates, key=key)
-    return {
-        "value": sympy.simplify(chosen[1]),
-        "at": {parameter: sympy.simplify(chosen[0])},
-        "kind": chosen[2],
-        "candidates": candidates,
-        "expression": expression,
-        "constraint": constraint,
-    }
+        combined.append(constraint)
+    return extremum_kernel(expression, parameter, combined, interval, mode)
 
 
 def numeric_samples(expression, parameters, constraint=None, count=3,

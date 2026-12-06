@@ -9,12 +9,20 @@ from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
     QDialog,
+    QGroupBox,
+    QHBoxLayout,
     QDialogButtonBox,
     QFormLayout,
     QLabel,
+    QLineEdit,
+    QListWidget,
+    QListWidgetItem,
     QMessageBox,
+    QPushButton,
     QRadioButton,
+    QStackedWidget,
     QVBoxLayout,
+    QWidget,
 )
 
 from expr_calculator.conic import (
@@ -51,6 +59,34 @@ def _expression_text(item) -> str:
     return str(item.tree)
 
 
+def _suggestion(message: str) -> str:
+    text = message or ""
+    if "不对称" in text:
+        return _t("建议：补一条条件式（如 k₁=λk₂），再与目标式一起判定")
+    if "一次式" in text or "二次方程" in text or "不是关于交点" in text:
+        return _t("建议：改用 x=my+t 设法，避免斜率不存在时退化")
+    if "规模过大" in text or "超出预算" in text:
+        return _t("建议：先把它化为对称式，或固定其中一个参数")
+    if "没有交点" in text or "没有可行" in text or "矛盾" in text:
+        return _t("建议：检查判别式 Δ>0 是否成立")
+    if "共二次部分" in text:
+        return _t("建议：先用「二次曲线系」生成 F₁+λF₂，再与其中一条联立求交")
+    if "不相切" in text or "不在曲线" in text:
+        return _t("建议：确认点在曲线上的位置，或用极线代替切线")
+    return ""
+
+
+def _preview_text(expression) -> str:
+    try:
+        if isinstance(expression, sympy.Eq):
+            text = "{} = {}".format(expression.lhs, expression.rhs)
+        else:
+            text = str(expression)
+    except Exception:
+        text = str(expression)
+    return text if len(text) <= 70 else text[:68] + "…"
+
+
 def _is_line(item) -> bool:
     try:
         Line.from_text(_expression_text(item))
@@ -67,402 +103,430 @@ def _is_conic(item) -> bool:
         return False
 
 
-class VietaDialog(QDialog):
-    """把卡片中的交点坐标用韦达定理消去。"""
+class ActionDialog(QDialog):
+    """按当前选择执行一项圆锥曲线操作，结果可勾选后生成卡片。"""
 
-    def __init__(self, items, target, parent=None) -> None:
+    def __init__(self, spec, items, parent=None, catalog=None) -> None:
         super().__init__(parent)
+        self.spec = spec
         self.items = list(items)
-        self.target_item = target
-        self.result_tree = None
-        self.replace = False
-        self.line_item = None
-        self.curve_item = None
-        self.setWindowTitle(_t("韦达代入"))
-        self.resize(620, 340)
+        self.catalog = list(catalog or [])
+        self.selected = []
+        self.widgets = {}
+        self.options = {}
+        self.setWindowTitle(_t(spec.label))
+        self.resize(580, 430)
         self.setModal(True)
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(16, 16, 16, 12)
         layout.setSpacing(10)
 
-        hint = QLabel(
-            _t("用直线与曲线的两个交点满足的韦达关系，消去卡片中的 x1、y1、x2、y2。"
-               "直线与曲线请选择对应的方程卡片。"), self)
+        hint = QLabel(_t("已选：{items}").format(
+            items="、".join(_expression_text(item)[:34] for item in self.items)), self)
         hint.setWordWrap(True)
         layout.addWidget(hint)
 
-        form = QFormLayout()
-        form.setLabelAlignment(Qt.AlignRight | Qt.AlignVCenter)
-        form.setSpacing(8)
-
-        self.target_combo = QComboBox(self)
-        for index, item in enumerate(self.items):
-            self.target_combo.addItem(_card_label(item, index), item.item_id)
-        if target is not None:
-            position = self.target_combo.findData(target.item_id)
-            if position >= 0:
-                self.target_combo.setCurrentIndex(position)
-        form.addRow(_t("目标卡片"), self.target_combo)
-
-        self.line_combo = QComboBox(self)
-        self.curve_combo = QComboBox(self)
-        for index, item in enumerate(self.items):
-            if not isinstance(item.tree, Point):
-                self.line_combo.addItem(_card_label(item, index), item.item_id)
-                self.curve_combo.addItem(_card_label(item, index), item.item_id)
-        form.addRow(_t("直线卡片"), self.line_combo)
-        form.addRow(_t("曲线卡片"), self.curve_combo)
-        layout.addLayout(form)
-
-        for item in self.items:
-            if _is_line(item) and item.item_id != (target.item_id if target else ""):
-                position = self.line_combo.findData(item.item_id)
-                if position >= 0:
-                    self.line_combo.setCurrentIndex(position)
-                    break
-        for item in self.items:
-            if _is_conic(item) and item.item_id != (target.item_id if target else ""):
-                position = self.curve_combo.findData(item.item_id)
-                if position >= 0:
-                    self.curve_combo.setCurrentIndex(position)
-                    break
-
-        result_row = QVBoxLayout()
-        self.replace_radio = QRadioButton(_t("覆盖原卡片"), self)
-        self.copy_radio = QRadioButton(_t("保存为新卡片"), self)
-        self.replace_radio.setChecked(True)
-        group = QButtonGroup(self)
-        group.addButton(self.replace_radio)
-        group.addButton(self.copy_radio)
-        result_row.addWidget(self.replace_radio)
-        result_row.addWidget(self.copy_radio)
-        layout.addLayout(result_row)
-        layout.addStretch(1)
-
-        box = QDialogButtonBox(self)
-        box.addButton(_t("确定"), QDialogButtonBox.ButtonRole.AcceptRole)
-        box.addButton(_t("取消"), QDialogButtonBox.ButtonRole.RejectRole)
-        box.accepted.connect(self.accept)
-        box.rejected.connect(self.reject)
-        layout.addWidget(box)
-
-    def _item_at(self, combo):
-        item_id = combo.currentData()
-        return next((item for item in self.items if item.item_id == item_id), None)
-
-    def accept(self) -> None:
-        target = self._item_at(self.target_combo)
-        line_item = self._item_at(self.line_combo)
-        curve_item = self._item_at(self.curve_combo)
-        if target is None or line_item is None or curve_item is None:
-            QMessageBox.warning(self, _t("缺少卡片"), _t("请选择目标、直线与曲线卡片。"))
-            return
-        if line_item.item_id == curve_item.item_id:
-            QMessageBox.warning(self, _t("卡片重复"), _t("直线与曲线不能是同一张卡片。"))
-            return
-        try:
-            line = Line.from_text(_expression_text(line_item))
-            conic = Conic.from_text(_expression_text(curve_item))
-            chord = Chord(conic, line)
-            expression = target.tree.to_sympy()
-            symbols = {X1, Y1, X2, Y2}
-            if not (expression.free_symbols & symbols):
-                raise ConicError(_t("目标卡片不含 x1、y1、x2、y2"))
-            if isinstance(expression, sympy.Eq):
-                numerator, _denominator = chord.relation(expression.lhs - expression.rhs)
-                result = sympy.Eq(numerator, 0, evaluate=False)
-            else:
-                result = chord.reduce(expression)
-            self.result_tree = from_sympy(result, ordered=True)
-        except NonSymmetricExpression as exc:
-            QMessageBox.warning(self, _t("无法代入"), str(exc))
-            return
-        except Exception as exc:
-            QMessageBox.warning(self, _t("无法代入"), str(exc))
-            return
-        self.replace = self.replace_radio.isChecked()
-        self.line_item = line_item
-        self.curve_item = curve_item
-        super().accept()
-
-
-class FixedPointDialog(QDialog):
-    """由含参直线的参数关系求定点。"""
-
-    def __init__(self, items, parent=None, preselect=None) -> None:
-        super().__init__(parent)
-        self.items = list(items)
-        self.results = []
-        self.points = []
-        self.lines = []
-        self.line_item = None
-        self.relation_item = None
-        self.setWindowTitle(_t("含参直线定点"))
-        self.resize(620, 360)
-        self.setModal(True)
-
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(16, 16, 16, 12)
-        layout.setSpacing(10)
-
-        hint = QLabel(
-            _t("选择含参直线卡片与参数关系卡片（可含多个因式），自动分解关系并求出各分支的定点；"
-               "可排除已知点（如题目中的 P）。"), self)
-        hint.setWordWrap(True)
-        layout.addWidget(hint)
-
-        form = QFormLayout()
-        form.setLabelAlignment(Qt.AlignRight | Qt.AlignVCenter)
-        form.setSpacing(8)
-
-        self.line_combo = QComboBox(self)
-        self.relation_combo = QComboBox(self)
-        self.exclude_combo = QComboBox(self)
-        for index, item in enumerate(self.items):
-            if isinstance(item.tree, Point):
-                self.exclude_combo.addItem(_card_label(item, index), item.item_id)
-            else:
-                self.line_combo.addItem(_card_label(item, index), item.item_id)
-                self.relation_combo.addItem(_card_label(item, index), item.item_id)
-        self.exclude_combo.insertItem(0, _t("不排除"), "")
-
-        form.addRow(_t("直线卡片"), self.line_combo)
-        form.addRow(_t("参数关系"), self.relation_combo)
-        self.parameter_combo = QComboBox(self)
-        self.solved_combo = QComboBox(self)
-        form.addRow(_t("参数"), self.parameter_combo)
-        form.addRow(_t("消去参数"), self.solved_combo)
-        form.addRow(_t("排除点"), self.exclude_combo)
-        layout.addLayout(form)
-        layout.addStretch(1)
-
-        box = QDialogButtonBox(self)
-        box.addButton(_t("确定"), QDialogButtonBox.ButtonRole.AcceptRole)
-        box.addButton(_t("取消"), QDialogButtonBox.ButtonRole.RejectRole)
-        box.accepted.connect(self.accept)
-        box.rejected.connect(self.reject)
-        layout.addWidget(box)
-
-        is_line = preselect is not None and _is_line(preselect)
-        if preselect is not None:
-            combo = self.line_combo if is_line else self.relation_combo
-            position = combo.findData(preselect.item_id)
-            if position >= 0:
-                combo.setCurrentIndex(position)
-        chosen_line = preselect.item_id if is_line else ""
-        if not chosen_line:
-            for item in self.items:
-                if _is_line(item) and item.item_id != (preselect.item_id if preselect else ""):
-                    position = self.line_combo.findData(item.item_id)
-                    if position >= 0:
-                        self.line_combo.setCurrentIndex(position)
-                    break
-        if preselect is None or is_line:
-            for item in self.items:
-                if item.item_id in (self.line_combo.currentData(), ""):
+        fields = spec.build_fields(self.items)
+        if fields:
+            form = QFormLayout()
+            form.setLabelAlignment(Qt.AlignRight | Qt.AlignVCenter)
+            form.setSpacing(8)
+            for field in fields:
+                if field.kind == "constraints":
+                    editor = ConstraintEditor(self.catalog, self)
+                    editor.parameter_provider = lambda: (
+                        self.widgets["parameter"].currentText()
+                        if "parameter" in self.widgets else "")
+                    editor.refresh_preview()
+                    self.widgets[field.key] = editor
+                    form.addRow(QLabel(_t(field.label), self))
+                    layout.addWidget(editor)
                     continue
-                if isinstance(item.tree, Point):
+                if field.kind == "text":
+                    edit = QLineEdit(self)
+                    edit.setText(str(field.default))
+                    edit.textChanged.connect(self._refresh)
+                    self.widgets[field.key] = edit
+                    form.addRow(_t(field.label), edit)
                     continue
-                position = self.relation_combo.findData(item.item_id)
-                if position >= 0:
-                    self.relation_combo.setCurrentIndex(position)
-                    break
-        self.line_combo.currentIndexChanged.connect(self._update_parameters)
-        self._update_parameters()
+                combo = QComboBox(self)
+                combo.addItems(field.choices)
+                if field.default in field.choices:
+                    combo.setCurrentText(field.default)
+                combo.currentTextChanged.connect(self._refresh)
+                if field.key == "parameter":
+                    combo.currentTextChanged.connect(self._on_parameter_changed)
+                self.widgets[field.key] = combo
+                form.addRow(_t(field.label), combo)
+            layout.addLayout(form)
 
-    def _item_at(self, combo):
-        item_id = combo.currentData()
-        return next((item for item in self.items if item.item_id == item_id), None)
-
-    def _update_parameters(self, *_args) -> None:
-        self.parameter_combo.clear()
-        self.solved_combo.clear()
-        item = self._item_at(self.line_combo)
-        if item is None:
-            return
-        try:
-            line = Line.from_text(_expression_text(item))
-        except Exception:
-            return
-        names = [symbol.name for symbol in line.parameters()]
-        self.parameter_combo.addItems(names)
-        self.solved_combo.addItems(names)
-        if len(names) > 1:
-            self.solved_combo.setCurrentIndex(1)
-
-    def accept(self) -> None:
-        line_item = self._item_at(self.line_combo)
-        relation_item = self._item_at(self.relation_combo)
-        if line_item is None or relation_item is None:
-            QMessageBox.warning(self, _t("缺少卡片"), _t("请选择直线与参数关系卡片。"))
-            return
-        if line_item.item_id == relation_item.item_id:
-            QMessageBox.warning(self, _t("卡片重复"), _t("直线与参数关系不能是同一张卡片。"))
-            return
-        parameter_name = self.parameter_combo.currentText().strip()
-        solved_name = self.solved_combo.currentText().strip()
-        if not parameter_name:
-            QMessageBox.warning(self, _t("缺少参数"), _t("请选择直线中的参数。"))
-            return
-        try:
-            line = Line.from_text(_expression_text(line_item))
-            relation = relation_item.tree.to_sympy()
-            if isinstance(relation, sympy.Eq):
-                relation = relation.lhs - relation.rhs
-            exclude_point = self._item_at(self.exclude_combo)
-            excluded = []
-            if exclude_point is not None:
-                excluded.append((exclude_point.tree.x.to_sympy(),
-                                 exclude_point.tree.y.to_sympy()))
-            parameter = sympy.Symbol(parameter_name)
-            solved = sympy.Symbol(solved_name) if solved_name else None
-            self.results = fixed_points_from_relation(
-                line, relation, parameter, solved, excluded)
-        except Exception as exc:
-            QMessageBox.warning(self, _t("无法求定点"), str(exc))
-            return
-        if not self.results:
-            QMessageBox.information(self, _t("没有定点"), _t("当前参数关系下没有找到定点。"))
-            return
-        self.points = [item["point"] for item in self.results]
-        self.lines = [item["line"] for item in self.results]
-        self.line_item = line_item
-        self.relation_item = relation_item
-        super().accept()
-
-
-class PointPairDialog(QDialog):
-    """两张点卡片重叠时的快捷计算。"""
-
-    def __init__(self, first, second, parent=None) -> None:
-        super().__init__(parent)
-        self.first = first
-        self.second = second
-        self.result_trees: list = []
-        self.result_titles: list = []
-        self.setWindowTitle(_t("两点操作"))
-        self.resize(420, 260)
-        self.setModal(True)
-
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(16, 16, 16, 12)
-        layout.setSpacing(8)
-        layout.addWidget(QLabel(
-            _t("点 A = ({}, {})，点 B = ({}, {})").format(
-                first[0], first[1], second[0], second[1])))
-
-        group = QButtonGroup(self)
-        self.distance_radio = QRadioButton(_t("两点距离"), self)
-        self.slope_radio = QRadioButton(_t("过两点直线的斜率"), self)
-        self.line_radio = QRadioButton(_t("过两点直线方程"), self)
-        for button in (self.distance_radio, self.slope_radio, self.line_radio):
-            group.addButton(button)
-            layout.addWidget(button)
-        self.distance_radio.setChecked(True)
-        layout.addStretch(1)
+        self.list = QListWidget(self)
+        layout.addWidget(self.list, 1)
+        self.status = QLabel("")
+        self.status.setWordWrap(True)
+        self.status.setObjectName("status")
+        layout.addWidget(self.status)
+        self.hint = QLabel("")
+        self.hint.setWordWrap(True)
+        self.hint.setObjectName("count")
+        layout.addWidget(self.hint)
 
         box = QDialogButtonBox(self)
-        box.addButton(_t("确定"), QDialogButtonBox.ButtonRole.AcceptRole)
+        box.addButton(_t("生成卡片"), QDialogButtonBox.ButtonRole.AcceptRole)
         box.addButton(_t("取消"), QDialogButtonBox.ButtonRole.RejectRole)
         box.accepted.connect(self.accept)
         box.rejected.connect(self.reject)
         layout.addWidget(box)
+        self._refresh()
 
-    def accept(self) -> None:
-        x1, y1 = self.first
-        x2, y2 = self.second
-        try:
-            if self.distance_radio.isChecked():
-                value = sympy.sqrt((x2 - x1) ** 2 + (y2 - y1) ** 2)
-                title = _t("两点距离")
-            elif self.slope_radio.isChecked():
-                delta_x = sympy.simplify(x2 - x1)
-                if delta_x == 0:
-                    raise ValueError(_t("两点横坐标相同，斜率不存在"))
-                value = sympy.simplify((y2 - y1) / delta_x)
-                title = _t("过两点直线的斜率")
+    def _options(self) -> dict:
+        options = {}
+        for key, widget in self.widgets.items():
+            if isinstance(widget, ConstraintEditor):
+                options[key] = widget.constraints()
+            elif isinstance(widget, QComboBox):
+                options[key] = widget.currentText()
             else:
-                value = sympy.expand(
-                    (y1 - y2) * CX + (x2 - x1) * CY + (x1 * y2 - x2 * y1))
-                title = _t("过两点直线方程")
-                value = sympy.Eq(value, 0, evaluate=False)
-            self.result_trees = [from_sympy(value, ordered=True)]
-            self.result_titles = [title]
+                options[key] = widget.text()
+        return options
+
+    def _on_parameter_changed(self, _text: str) -> None:
+        for widget in self.widgets.values():
+            if isinstance(widget, ConstraintEditor):
+                widget.refresh_preview()
+
+    def _refresh(self, *_args) -> None:
+        self.list.clear()
+        self.selected = []
+        try:
+            results = self.spec.run(self.items, self._options())
         except Exception as exc:
-            QMessageBox.warning(self, _t("无法创建"), str(exc))
+            message = str(exc)
+            self.status.setText(message)
+            self.hint.setText(_suggestion(message))
             return
+        self.hint.setText("")
+        for result in results:
+            expression, title = result.expression, result.title
+            entry = QListWidgetItem("{} ｜ {}".format(title, _preview_text(expression)))
+            entry.setFlags(entry.flags() | Qt.ItemIsUserCheckable)
+            entry.setCheckState(Qt.Checked)
+            entry.setData(Qt.UserRole, result)
+            self.list.addItem(entry)
+        self.status.setText(_t("共 {count} 项结果，勾选后生成卡片").format(count=len(results)))
+
+    def accept(self) -> None:
+        chosen = []
+        for index in range(self.list.count()):
+            entry = self.list.item(index)
+            if entry.checkState() == Qt.Checked:
+                chosen.append(entry.data(Qt.UserRole))
+        if not chosen:
+            QMessageBox.information(self, _t("没有结果"), _t("请至少勾选一项结果"))
+            return
+        self.selected = chosen
+        self.options = self._options()
         super().accept()
 
 
-class PointLineDialog(QDialog):
-    """点与直线卡片重叠时的快捷计算。"""
+class ConstraintEditor(QWidget):
+    """约束列表：预置类型 + 添加/删除 + 参数范围预览。"""
 
-    def __init__(self, point, line_text: str, parent=None) -> None:
+    TYPES = ("变量范围", "直线与曲线有交点", "参数为正")
+
+    def __init__(self, catalog=(), parent=None) -> None:
         super().__init__(parent)
-        self.point = point
-        self.line_text = line_text
-        self.result_trees: list = []
-        self.result_titles: list = []
-        self.setWindowTitle(_t("点与直线操作"))
-        self.resize(460, 300)
+        self.catalog = list(catalog)
+        self.entries = []
+        self.parameter_provider = lambda: ""
+
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(6)
+
+        head = QHBoxLayout()
+        head.setSpacing(6)
+        self.kind_combo = QComboBox(self)
+        self.kind_combo.addItems([_t(name) for name in self.TYPES])
+        head.addWidget(self.kind_combo, 1)
+        self.add_button = QPushButton(_t("添加"), self)
+        self.add_button.clicked.connect(self._add_entry)
+        head.addWidget(self.add_button)
+        layout.addLayout(head)
+
+        self.stack = QStackedWidget(self)
+        page_range = QWidget(self.stack)
+        range_layout = QVBoxLayout(page_range)
+        range_layout.setContentsMargins(0, 0, 0, 0)
+        self.range_edit = QLineEdit(page_range)
+        self.range_edit.setPlaceholderText(_t("例如 x0>=2；或 0<k<1"))
+        range_layout.addWidget(self.range_edit)
+        self.stack.addWidget(page_range)
+
+        page_hit = QWidget(self.stack)
+        hit_layout = QVBoxLayout(page_hit)
+        hit_layout.setContentsMargins(0, 0, 0, 0)
+        hit_layout.setSpacing(4)
+        self.curve_combo = QComboBox(page_hit)
+        self.line_combo = QComboBox(page_hit)
+        self.fixed_edit = QLineEdit(page_hit)
+        self.fixed_edit.setPlaceholderText(_t("其余参数取值，如 k=1"))
+        for widget, label in ((self.curve_combo, _t("曲线")),
+                              (self.line_combo, _t("直线")),
+                              (self.fixed_edit, _t("其余参数"))):
+            hit_layout.addWidget(QLabel(label, page_hit))
+            hit_layout.addWidget(widget)
+        self.stack.addWidget(page_hit)
+
+        page_positive = QWidget(self.stack)
+        positive_layout = QVBoxLayout(page_positive)
+        positive_layout.setContentsMargins(0, 0, 0, 0)
+        self.positive_edit = QLineEdit(page_positive)
+        self.positive_edit.setPlaceholderText(_t("参数名，如 a"))
+        positive_layout.addWidget(self.positive_edit)
+        self.stack.addWidget(page_positive)
+
+        self.kind_combo.currentIndexChanged.connect(self.stack.setCurrentIndex)
+        layout.addWidget(self.stack)
+
+        self.list = QListWidget(self)
+        self.list.setMaximumHeight(74)
+        layout.addWidget(self.list)
+        self.remove_button = QPushButton(_t("删除选中约束"), self)
+        self.remove_button.clicked.connect(self._remove_entry)
+        layout.addWidget(self.remove_button)
+
+        self.preview = QLabel("")
+        self.preview.setObjectName("count")
+        self.preview.setWordWrap(True)
+        layout.addWidget(self.preview)
+        self._reload_catalog()
+
+    def _reload_catalog(self) -> None:
+        self.curve_combo.clear()
+        self.line_combo.clear()
+        for item_id, text, role in self.catalog:
+            label = "#{} {}".format(item_id[1:], text[:24])
+            if role == "curve":
+                self.curve_combo.addItem(label, text)
+            elif role == "line":
+                self.line_combo.addItem(label, text)
+
+    def _add_entry(self) -> None:
+        kind = self.kind_combo.currentText()
+        if kind == _t("变量范围"):
+            text = self.range_edit.text().strip()
+            if not text:
+                self.preview.setText(_t("请填写不等式"))
+                return
+            self.entries.append({"kind": "range", "text": text})
+            self.range_edit.clear()
+        elif kind == _t("直线与曲线有交点"):
+            if self.curve_combo.count() == 0 or self.line_combo.count() == 0:
+                self.preview.setText(_t("画布上需要至少一张曲线卡和一张直线卡"))
+                return
+            self.entries.append({
+                "kind": "intersect",
+                "curve": self.curve_combo.currentData(),
+                "line": self.line_combo.currentData(),
+                "fixed": self.fixed_edit.text().strip(),
+            })
+        else:
+            name = self.positive_edit.text().strip()
+            if not name:
+                self.preview.setText(_t("请填写参数名"))
+                return
+            self.entries.append({"kind": "positive", "name": name})
+            self.positive_edit.clear()
+        self._refresh_list()
+
+    def _remove_entry(self) -> None:
+        row = self.list.currentRow()
+        if 0 <= row < len(self.entries):
+            self.entries.pop(row)
+        self._refresh_list()
+
+    def _refresh_list(self) -> None:
+        self.list.clear()
+        for entry in self.entries:
+            self.list.addItem(QListWidgetItem(self._describe(entry)))
+        self.refresh_preview()
+
+    def _describe(self, entry) -> str:
+        if entry["kind"] == "range":
+            return _t("变量范围：{text}").format(text=entry["text"])
+        if entry["kind"] == "intersect":
+            return _t("交点条件：{curve} ∩ {line}").format(
+                curve=str(entry["curve"])[:18], line=str(entry["line"])[:18])
+        return _t("参数为正：{name} > 0").format(name=entry["name"])
+
+    def _fixed_values(self, entry) -> dict:
+        table = {}
+        for piece in str(entry.get("fixed") or "").replace("；", ";").replace("，", ";").split(";"):
+            piece = piece.strip()
+            if "=" not in piece:
+                continue
+            name, value = piece.split("=", 1)
+            try:
+                table[sympy.Symbol(name.strip())] = sympy.sympify(value.strip())
+            except Exception:
+                continue
+        return table
+
+    def constraints(self):
+        import sympy as _sympy
+        from expr_calculator.conic import Chord, Conic, Line
+
+        relations = []
+        for entry in self.entries:
+            if entry["kind"] == "range":
+                for piece in entry["text"].replace("；", ";").replace("，", ";").split(";"):
+                    piece = piece.strip()
+                    if not piece:
+                        continue
+                    try:
+                        relations.append(_sympy.sympify(piece))
+                    except Exception:
+                        continue
+            elif entry["kind"] == "intersect":
+                try:
+                    conic = Conic.from_text(str(entry["curve"]))
+                    line = Line.from_text(str(entry["line"]))
+                    chord = Chord(conic, line)
+                    values = self._fixed_values(entry)
+                    for guard in chord.guards():
+                        relation = guard.relation()
+                        if values:
+                            relation = relation.subs(values)
+                        relations.append(relation)
+                except Exception:
+                    continue
+            else:
+                try:
+                    relations.append(_sympy.Symbol(entry["name"]) > 0)
+                except Exception:
+                    continue
+        return relations
+
+    @staticmethod
+    def _format_set(value) -> str:
+        import sympy as _sympy
+
+        if value == _sympy.S.Reals:
+            return _t("全体实数")
+        if value == _sympy.S.EmptySet:
+            return _t("空集")
+        if isinstance(value, _sympy.Interval):
+            low = "-\u221e" if value.inf == -_sympy.oo else _sympy.sstr(value.inf)
+            high = "+\u221e" if value.sup == _sympy.oo else _sympy.sstr(value.sup)
+            left = "(" if value.left_open else "["
+            right = ")" if value.right_open else "]"
+            return "{}{}, {}{}".format(left, low, high, right)
+        if isinstance(value, _sympy.Union):
+            return " \u222a ".join(
+                ConstraintEditor._format_set(part) for part in value.args)
+        return _sympy.sstr(value)
+
+    def refresh_preview(self) -> None:
+        from expr_calculator.conic_core import range_of
+
+        relations = self.constraints()
+        if not relations:
+            self.preview.setText(_t("尚未添加约束"))
+            return
+        name = (self.parameter_provider() or "").strip()
+        if not name:
+            self.preview.setText(_t("已添加 {count} 条约束").format(count=len(relations)))
+            return
+        try:
+            allowed = range_of(sympy.Symbol(name), relations)
+        except Exception as exc:
+            self.preview.setText(_t("范围无法解析：{text}").format(text=str(exc)[:40]))
+            return
+        self.preview.setText(_t("参数 {name} 的可取范围：{value}").format(
+            name=name, value=self._format_set(allowed)))
+
+
+class ActionCatalogDialog(QDialog):
+    """全部操作总览：按名称、别名与说明搜索，并标出缺哪类卡片。"""
+
+    def __init__(self, entries, parent=None) -> None:
+        super().__init__(parent)
+        self.entries = list(entries)
+        self.result_key = None
+        self.setWindowTitle(_t("全部操作"))
+        self.resize(620, 520)
         self.setModal(True)
 
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(16, 16, 16, 12)
+        layout.setContentsMargins(16, 14, 16, 12)
         layout.setSpacing(8)
-        layout.addWidget(QLabel(_t("点：{}，直线：{}").format(point, line_text)))
 
-        self.distance_check = QCheckBox(_t("点到直线距离表达式"), self)
-        self.perpendicular_check = QCheckBox(_t("过该点作已知直线垂线的方程"), self)
-        self.substitute_y_check = QCheckBox(_t("用直线方程替换点的 y 坐标"), self)
-        self.substitute_x_check = QCheckBox(_t("用直线方程替换点的 x 坐标"), self)
-        self.distance_check.setChecked(True)
-        for check in (self.distance_check, self.perpendicular_check,
-                      self.substitute_y_check, self.substitute_x_check):
-            layout.addWidget(check)
-        layout.addStretch(1)
+        self.search = QLineEdit(self)
+        self.search.setPlaceholderText(_t("搜索：名称、学名或说明，如 通径、韦达、弦长、轨迹"))
+        self.search.textChanged.connect(self._refresh)
+        layout.addWidget(self.search)
+
+        self.list = QListWidget(self)
+        self.list.itemDoubleClicked.connect(lambda *_: self.accept())
+        layout.addWidget(self.list, 1)
+
+        self.status = QLabel("")
+        self.status.setWordWrap(True)
+        layout.addWidget(self.status)
 
         box = QDialogButtonBox(self)
-        box.addButton(_t("确定"), QDialogButtonBox.ButtonRole.AcceptRole)
-        box.addButton(_t("取消"), QDialogButtonBox.ButtonRole.RejectRole)
+        box.addButton(_t("执行"), QDialogButtonBox.ButtonRole.AcceptRole)
+        box.addButton(_t("关闭"), QDialogButtonBox.ButtonRole.RejectRole)
         box.accepted.connect(self.accept)
         box.rejected.connect(self.reject)
         layout.addWidget(box)
+        self._refresh()
+
+    def _match(self, entry, keyword: str) -> bool:
+        if not keyword:
+            return True
+        haystack = " ".join([entry["label"], entry["hint"], entry["group"],
+                             entry["key"], " ".join(entry.get("aliases") or ())]).lower()
+        return keyword.lower() in haystack
+
+    def _refresh(self, *_args) -> None:
+        keyword = self.search.text().strip()
+        self.list.clear()
+        current_group = None
+        for entry in self.entries:
+            if not self._match(entry, keyword):
+                continue
+            if entry["group"] != current_group and not keyword:
+                current_group = entry["group"]
+                heading = QListWidgetItem(current_group)
+                heading.setFlags(Qt.NoItemFlags)
+                heading.setData(Qt.UserRole, None)
+                self.list.addItem(heading)
+            text = entry["label"]
+            if entry.get("missing"):
+                text += _t("（缺 {}）").format("、".join(entry["missing"]))
+            elif entry.get("hint"):
+                text += " — " + entry["hint"]
+            item = QListWidgetItem(text)
+            item.setData(Qt.UserRole, entry["key"])
+            if entry.get("missing"):
+                item.setForeground(Qt.gray)
+            self.list.addItem(item)
+        self.status.setText(_t("共计 {count} 项操作；选中后回车或双击执行").format(
+            count=len(self.entries)))
 
     def accept(self) -> None:
-        x0, y0 = self.point
-        try:
-            line = Line.from_text(self.line_text)
-            polynomial = sympy.Poly(line.expression, CX, CY)
-            coefficient_x = polynomial.coeff_monomial(CX)
-            coefficient_y = polynomial.coeff_monomial(CY)
-            results = []
-            if self.distance_check.isChecked():
-                results.append((line.distance_to(self.point), _t("点到直线距离")))
-            if self.perpendicular_check.isChecked():
-                expression = (coefficient_y * CX - coefficient_x * CY
-                              + coefficient_x * y0 - coefficient_y * x0)
-                results.append((sympy.Eq(expression, 0, evaluate=False),
-                                _t("垂线方程")))
-            if self.substitute_y_check.isChecked():
-                roots = sympy.solve(line.expression, CY)
-                if not roots:
-                    raise ValueError(_t("直线方程无法解出 y"))
-                value = sympy.simplify(roots[0].subs(CX, x0))
-                results.append((sympy.Tuple(x0, value), _t("替换 y 坐标")))
-            if self.substitute_x_check.isChecked():
-                roots = sympy.solve(line.expression, CX)
-                if not roots:
-                    raise ValueError(_t("直线方程无法解出 x"))
-                value = sympy.simplify(roots[0].subs(CY, y0))
-                results.append((sympy.Tuple(value, y0), _t("替换 x 坐标")))
-            if not results:
-                raise ValueError(_t("请至少选择一项"))
-            self.result_trees = [from_sympy(value, ordered=True)
-                                 for value, _title in results]
-            self.result_titles = [title for _value, title in results]
-        except Exception as exc:
-            QMessageBox.warning(self, _t("无法创建"), str(exc))
+        item = self.list.currentItem()
+        key = item.data(Qt.UserRole) if item is not None else None
+        if not key:
+            self.status.setText(_t("请先选中一项操作"))
             return
+        entry = next((row for row in self.entries if row["key"] == key), None)
+        if entry is not None and entry.get("missing"):
+            self.status.setText(_t("画布上还缺 {items}，先添加这类卡片再执行").format(
+                items="、".join(entry["missing"])))
+            return
+        self.result_key = key
         super().accept()
