@@ -117,7 +117,7 @@ class PythonBridge(QObject):
         QTimer.singleShot(0, lambda: self._open_formula_dialog_impl(initial))
 
     def _open_formula_dialog_impl(self, initial=''):
-        from math_input.math_input import MathLiveDialog
+        from core.math_input import MathLiveDialog
         from core.sympify import sympify
         from sympy import latex
         try:
@@ -261,12 +261,12 @@ class PythonBridge(QObject):
         return '已定义函数 {}({}) = {}'.format(name, var or 'x', body)
 
     def _py_simplifies(self, expr, method, zhuyuan='', huanyuan='', huanyuanshi=''):
-        from functions.simplification import simplifies
+        from core.algebra import simplifies
         return simplifies(expr, int(method), zhuyuan or None,
                           huanyuan or None, huanyuanshi or None, self.fs)
 
     def _py_solve_fangchengzu(self, eqs, vars_text):
-        from functions.solvers import solve_fangchengzu
+        from core.algebra import solve_fangchengzu
         from core.sympify import sympify
         from sympy import Eq, Symbol
         eq_list = [Eq(sympify(e, self.fs), 0) for e in eqs]
@@ -274,14 +274,14 @@ class PythonBridge(QObject):
         return solve_fangchengzu(eq_list, var_list, self.fs)
 
     def _py_solve_budengshi(self, lhs, op, rhs, var, domain='Reals'):
-        from functions.solvers import solve_budengshi
+        from core.algebra import solve_budengshi
         from core.sympify import sympify
         from sympy import Rel
         rel = Rel(sympify(lhs, self.fs), sympify(rhs, self.fs), op)
         return solve_budengshi(rel, var, domain or 'Reals', self.fs)
 
     def _py_solve_budengshizu(self, items, var):
-        from functions.solvers import solve_budengshizu
+        from core.algebra import solve_budengshizu
         from core.sympify import sympify
         from sympy import Rel, Symbol
         rels = [Rel(sympify(l, self.fs), sympify(r, self.fs), o)
@@ -289,7 +289,7 @@ class PythonBridge(QObject):
         return solve_budengshizu(rels, Symbol(var), self.fs)
 
     def _py_solve_triangle(self, *conds):
-        from functions.solvers import solve_sanjiaoxing
+        from core.algebra import solve_sanjiaoxing
         from core.sympify import sympify
         angles = {}
         sides = {}

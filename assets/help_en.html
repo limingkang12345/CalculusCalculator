@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<title>CalculusCalculator v2.2.0 Help</title>
+<title>CalculusCalculator v2.3.0 Help</title>
 <style>
 body { font-family: "Microsoft YaHei", "SimSun", sans-serif; font-size: 14px; line-height: 1.8; margin: 50px; }
 h1 { font-size: 22px; font-weight: bold; text-align: center; margin-bottom: 5px; }
@@ -21,7 +21,7 @@ code { background-color: #f0f0f0; padding: 1px 6px; border-radius: 3px; font-fam
 </head>
 <body>
 
-<h1>CalculusCalculator v2.2.0 Help</h1>
+<h1>CalculusCalculator v2.3.0 Help</h1>
 <p style="text-align:center; color:#666;">Input syntax, feature usage and quick reference</p>
 
 <h2>0. Interface and Menus</h2>
@@ -33,6 +33,10 @@ code { background-color: #f0f0f0; padding: 1px 6px; border-radius: 3px; font-fam
 </table>
 
 <p>7 kinds of tabs: <b>Home</b>, <b>All-in-One</b>, <b>Help</b>, <b>Settings</b>, <b>Cache</b>, <b>Blockly Editor</b>, <b>Expression Calculator</b>. Several tabs of the same kind can be open at once (titles are numbered automatically); tabs can be closed and reordered by dragging.</p>
+
+<p><b>Home</b> is a feature overview: six cards (All-in-One / Expression Calculator / Geometry Plotting / Blockly Editor / Cache / Help &amp; Settings) tell you which tab to open for what, followed by quick tips for the current version and the author credits. Home runs no computation; it only points the way.</p>
+
+<p><b>Help</b> has a sidebar generated from the document headings: click a section to jump to it, and the entry for the section you are reading is highlighted while you scroll. The sidebar follows the interface language and the light / dark theme, and new chapters appear automatically — there is no table of contents to maintain.</p>
 
 <p>The <b>All-in-One</b> page is the main workspace, divided left to right into three areas with draggable splitters:</p>
 <ol>
@@ -250,7 +254,7 @@ It must start with a half-width <code>$</code>; otherwise the expression is pars
 </table>
 
 <h3>Visual formula input</h3>
-<p>A MathLive-based panel (bundled in <code>math_input/</code>): click the keyboard icon at the right of an input box, pick structures (fractions, roots, superscripts, parentheses), Greek letters, operators and common functions from the toolbar, then click <b>OK</b> to convert the formula into a SymPy expression in the input box.</p>
+<p>A MathLive-based panel (bundled in <code>assets/mathlive/</code>): click the keyboard icon at the right of an input box, pick structures (fractions, roots, superscripts, parentheses), Greek letters, operators and common functions from the toolbar, then click <b>OK</b> to convert the formula into a SymPy expression in the input box.</p>
 
 <h2>9. Settings and Saving</h2>
 <p>Open Settings via "File → Settings": <b>interface language</b> (Chinese / English) and <b>theme</b> (light / dark) apply immediately and are persisted for the next launch; the help page follows the language automatically. Settings are stored as JSON in <code>AppData/Local/CalculusCalculator/CalculusCalculator/settings.json</code>.</p>
@@ -259,9 +263,14 @@ It must start with a half-width <code>$</code>; otherwise the expression is pars
 <tr><th>Category</th><th>Contents</th></tr>
 <tr><td>Data</td><td>Function list, equation / inequality lists, vector list, cache contents</td></tr>
 <tr><td>Geometry</td><td>Plane geometry objects, solid geometry objects</td></tr>
+<tr><td>Projects</td><td>Blockly editor project, Expression Calculator project (cards, groups, storage, solution log and font size)</td></tr>
 <tr><td>Interface</td><td>All input texts, combo selections, formula view contents, tab numbers / language / theme</td></tr>
 </table>
-<p>Unchecked categories are omitted from the file; when loading, a missing category leaves the current state unchanged. Project files use the <code>.cca</code> extension (JSON) and open by double-click.</p>
+<p>Unchecked categories are omitted from the file; when loading, a missing category leaves the current state unchanged. The save settings themselves are written to <code>settings.json</code> and reused on the next launch. The tab structure is recorded separately, so tabs are restored (with empty content) even when "All input texts" is unchecked.
+
+<h3>Saving and Opening</h3>
+<p><b>Save As</b> (File → Save As) opens a dialog with two choices: <b>save into the app data folder</b> – just enter a project name and the file goes to <code>…/CalculusCalculator/CalculusCalculator/archives/</code>; or <b>save to a custom location</b> – the familiar file dialog appears. When the write finishes you get a "Saved successfully" message with the full path, or the reason on failure; an existing name asks for confirmation before overwriting.</p>
+<p><b>Open</b> (File → Open) lists the projects in the app data folder with <b>name, saved time, version and status</b> (OK / older version / corrupted), and "Choose from file…" still opens a project from anywhere. Before loading, you are asked whether to save the current session first (Save / Don't save / Cancel); Cancel keeps the current session untouched. Corrupted entries are flagged and cannot be opened from the list, while older projects without a recorded version open as usual. Project files use the <code>.cca</code> extension (JSON) and open by double-click; older <code>.cca</code> / <code>.json</code> files remain readable.</p>
 
 <h2>10. Blockly Editor and Startup</h2>
 <p>Open the Blockly editor via "Features → Editor" and assemble blocks to build a <b>visual computation flow</b> without writing code:</p>
@@ -279,6 +288,7 @@ It must start with a half-width <code>$</code>; otherwise the expression is pars
 <h2>Version History</h2>
 <table>
 <tr><th>Version</th><th>Release date</th><th>Highlights</th></tr>
+<tr><td>v2.3.0</td><td>2026-12-13</td><td>Home redesigned into a feature-card overview (brand area + six cards + quick tips); Help gains a sidebar generated from the document headings, with click-to-jump and scroll tracking, following the interface language and theme; Expression Calculator actions regrouped into Measure / Relate / Create / Decide, with an "All actions (Ctrl+K)" catalog and search, and the six dedicated dialogs merged into one dialog whose results can be previewed, ticked and completed automatically from the canvas; result cards suggest the next step and very large formulas disable node-level interaction; fixed the semi-axis / squared-axis mix-up when creating conics from conditions, stalls on very long expressions, stale canvas colors after switching language and theme together, the white edge in dark mode, missing English strings, and the help page not refreshing on language switch</td></tr>
 <tr><td>v2.2.0</td><td>2026-11-21</td><td>New "Expression Calculator" (expression canvas): layered colors, node-level selection / dragging / transforms, substitution, equation solving and systems (with Vieta's formulas), expression combination, common equations derived from conditions, geometric expressions, card folding and properties, whole-canvas undo; fully bilingual interface</td></tr>
 <tr><td>v2.1.0</td><td>2026-10-10</td><td>18 standalone feature tabs merged into the All-in-One page; Blockly menu moved into Features; startup optimizations (lazy web engine, lightweight splash, fewer redundant refreshes)</td></tr>
 <tr><td>v2.0.0</td><td>2026-08-14</td><td>Blockly editor and splash screen; formula editor upgraded to MathLive; English help added; dual-mode Blockly code preview</td></tr>
@@ -286,7 +296,7 @@ It must start with a half-width <code>$</code>; otherwise the expression is pars
 
 <p>Thank you for using it!</p>
 <p class="right">LiMingkang</p>
-<p class="right">2026/11/21</p>
+<p class="right">2026/12/13</p>
 
 </body>
 </html>

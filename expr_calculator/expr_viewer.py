@@ -50,7 +50,7 @@ from expr_calculator.expr_tree import Add, Div, Eq, Expr, Integer, LatexPrinter,
 from expr_calculator.workflow_graph import WorkflowView, build_flow_data
 
 BASE_DIR = Path(__file__).resolve().parent
-MATHJAX_FILE = BASE_DIR.parent / "mathjax" / "es5" / "tex-svg.js"
+MATHJAX_FILE = BASE_DIR.parent / "assets" / "mathjax" / "es5" / "tex-svg.js"
 
 CTX = "expr_calculator"
 
@@ -182,7 +182,7 @@ _THEME_CSS = """
     --scroll-thumb: #c3c8cf; --scroll-thumb-hover: #a2a8b0;
     --l0: #e53935; --l1: #2e7d32; --l2: #1565c0; --l3: #6a1b9a;
   }
-  body.dark {
+  body.dark, html.dark {
     --bg: #1e1e1e; --grid: #2f2f2f;
     --card-bg: #2d2d2d; --card-border: #3d3d3d;
     --card-shadow: 0 1px 3px rgba(0, 0, 0, 0.5);
@@ -397,7 +397,7 @@ def page_html(template: str, theme=None) -> str:
 
 
 PAGE = """<!DOCTYPE html>
-<html lang="@@LANG@@" style="color-scheme: @@COLOR_SCHEME@@">
+<html lang="@@LANG@@" class="@@BODY_CLASS@@" style="color-scheme: @@COLOR_SCHEME@@">
 <head>
 <meta charset="utf-8">
 <script>window.MathJax = {
@@ -406,7 +406,7 @@ PAGE = """<!DOCTYPE html>
   options: {enableMenu: false},
   startup: {typeset: false}
 };</script>
-<script src="../mathjax/es5/tex-svg.js"></script>
+<script src="../assets/mathjax/es5/tex-svg.js"></script>
 <script src="qrc:///qtwebchannel/qwebchannel.js"></script>
 <style>
   @@THEME_CSS@@
@@ -905,6 +905,7 @@ function applyScrollbarTheme() {
 function setTheme(theme) {
   const dark = theme === 'dark';
   document.body.classList.toggle('dark', dark);
+  document.documentElement.classList.toggle('dark', dark);
   document.documentElement.style.colorScheme = dark ? 'dark' : 'light';
   document.getElementById('canvas-wrap').classList.toggle('dark', dark);
   applyScrollbarTheme();
@@ -2213,7 +2214,7 @@ class SelectionBridge(QObject):
 
 
 DIALOG_PAGE = """<!DOCTYPE html>
-<html lang="@@LANG@@" style="color-scheme: @@COLOR_SCHEME@@">
+<html lang="@@LANG@@" class="@@BODY_CLASS@@" style="color-scheme: @@COLOR_SCHEME@@">
 <head>
 <meta charset="utf-8">
 <script>window.MathJax = {
@@ -2221,7 +2222,7 @@ DIALOG_PAGE = """<!DOCTYPE html>
   svg: {fontCache: 'local'},
   startup: {typeset: false}
 };</script>
-<script src="../mathjax/es5/tex-svg.js"></script>
+<script src="../assets/mathjax/es5/tex-svg.js"></script>
 <script src="qrc:///qtwebchannel/qwebchannel.js"></script>
 <style>
   @@THEME_CSS@@
@@ -2338,6 +2339,7 @@ function applyScrollbarTheme() {
 function setTheme(theme) {
   const dark = theme === 'dark';
   document.body.classList.toggle('dark', dark);
+  document.documentElement.classList.toggle('dark', dark);
   document.documentElement.style.colorScheme = dark ? 'dark' : 'light';
   document.getElementById('stage').classList.toggle('dark', dark);
   applyScrollbarTheme();
@@ -2942,7 +2944,7 @@ def _normalize_equation_text(edit) -> None:
 
 def _open_formula_editor(edit) -> None:
     try:
-        from math_input.math_input import open_formula_dialog
+        from core.math_input import open_formula_dialog
     except Exception as exc:
         QMessageBox.warning(edit.window(), _t("无法打开公式编辑器"), str(exc))
         return
@@ -6307,6 +6309,7 @@ class MainWindow(QMainWindow):
                 "group_seq": self._group_seq,
                 "storage": [dict(entry) for entry in self._stored],
                 "storage_width": self._storage_width,
+                "font_size": self.font_size,
                 "bottom_sizes": list(self.vertical_splitter.sizes()),
                 "toolbox_sizes": list(self.splitter.sizes())}
 
@@ -6406,6 +6409,13 @@ class MainWindow(QMainWindow):
         toolbox_sizes = state.get("toolbox_sizes")
         if isinstance(toolbox_sizes, list) and len(toolbox_sizes) == 2:
             self.splitter.setSizes([int(value) for value in toolbox_sizes])
+        try:
+            font_size = int(state.get("font_size", self.font_size))
+        except (TypeError, ValueError):
+            font_size = self.font_size
+        font_size = max(self.font_slider.minimum(), min(self.font_slider.maximum(), font_size))
+        if font_size != self.font_size:
+            self.font_slider.setValue(font_size)
         self._render_all_items()
         self._update_count()
         self._send_storage_width()
@@ -6421,10 +6431,11 @@ class MainWindow(QMainWindow):
 
     def _on_page_loaded(self, ok: bool) -> None:
         if not ok:
-            self.status_label.setText(_t("页面加载失败，请检查 ../mathjax/es5/tex-svg.js 是否存在。"))
+            self.status_label.setText(_t("页面加载失败，请检查 ../assets/mathjax/es5/tex-svg.js 是否存在。"))
             return
         self._page_loaded = True
         self.view.page().runJavaScript("setFontSize({})".format(self.font_size))
+        self.view.page().runJavaScript("setTheme(" + json.dumps(self.theme) + ")")
         self._picked = []
         self._refresh_selection_panel()
         if self._pending_state is not None:
@@ -6442,9 +6453,10 @@ class MainWindow(QMainWindow):
         self.theme = _normalize_theme(theme)
         self.setStyleSheet(_qss(_QSS, self.theme))
         self._update_properties(getattr(self, "_properties_source", None))
-        self.view.page().runJavaScript(
-            "setTheme(" + json.dumps(self.theme) + ")"
-        )
+        if self._page_loaded:
+            self.view.page().runJavaScript(
+                "setTheme(" + json.dumps(self.theme) + ")"
+            )
 
     def retranslate(self) -> None:
         self.setWindowTitle(_t("表达式画布 — 分层着色、节点操作与拖拽布局"))

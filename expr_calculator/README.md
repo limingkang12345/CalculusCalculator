@@ -592,7 +592,7 @@ pyside6-lrelease i18n/en_US.ts i18n/zh_CN.ts
 2. **非重叠约束只在卡片拖拽松手时强制**：展开、变形或调大字号使卡片尺寸变化时，不会自动重新排布其它卡片。
 3. **撤销历史为全画布快照**：数据量随卡片数量增长；选中状态、字号不在历史内。
 4. **节点 id 带前缀**（如 `c1__l0-n3`），多张卡片同屏时 `\cssId` 不冲突。
-5. **MathJax 位于项目上一级目录** `../mathjax/`，不依赖网络；必须保留 `color.js` 与 `html.js`。
+5. **MathJax 位于项目上一级目录的 `assets/`**（`../assets/mathjax/`），不依赖网络；必须保留 `color.js` 与 `html.js`。
 6. 画布固定为 2200×1400 的可滚动区域，卡片位置限制在画布内。
 7. **方程求解只展开有限解集**：`solveset` 返回 `ImageSet`、`ConditionSet` 区间等无限集合时提示，不创建卡片。
 8. **联立的韦达分支**要求能从方程或消元结果中提取关于主变量的二次多项式；更高次或无法消元时提示，不生成卡片。
@@ -607,8 +607,8 @@ pyside6-lrelease i18n/en_US.ts i18n/zh_CN.ts
 
 **公式不显示 / 只有白屏**
 
-检查上一级目录 `../mathjax/es5/tex-svg.js` 是否存在；若 `\cssId` 相关页面卡住，检查
-`../mathjax/es5/input/tex/extensions/color.js` 与 `html.js`。
+检查 `../assets/mathjax/es5/tex-svg.js` 是否存在；若 `\cssId` 相关页面卡住，检查
+`../assets/mathjax/es5/input/tex/extensions/color.js` 与 `html.js`。
 
 **节点没有颜色**
 

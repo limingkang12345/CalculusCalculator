@@ -1,6 +1,174 @@
 <?xml version='1.0' encoding='utf-8'?>
 <TS version="2.1" sourcelanguage="zh_CN">
     <context>
+        <name>archives</name>
+        <message>
+            <location filename="../ui/archives.py" />
+            <source>CalculusCalculator 存档 (*.cca);;JSON 文件 (*.json)</source>
+            <translation>CalculusCalculator 存档 (*.cca);;JSON 文件 (*.json)</translation>
+        </message>
+        <message>
+            <location filename="../ui/archives.py" />
+            <source>「{name}」已存在，是否覆盖？</source>
+            <translation>「{name}」已存在，是否覆盖？</translation>
+        </message>
+        <message>
+            <location filename="../ui/archives.py" />
+            <source>不保存</source>
+            <translation>不保存</translation>
+        </message>
+        <message>
+            <location filename="../ui/archives.py" />
+            <source>从文件选择…</source>
+            <translation>从文件选择…</translation>
+        </message>
+        <message>
+            <location filename="../ui/archives.py" />
+            <source>位置：{path}</source>
+            <translation>位置：{path}</translation>
+        </message>
+        <message>
+            <location filename="../ui/archives.py" />
+            <source>例如：圆锥曲线期中复习</source>
+            <translation>例如：圆锥曲线期中复习</translation>
+        </message>
+        <message>
+            <location filename="../ui/archives.py" />
+            <source>保存</source>
+            <translation>保存</translation>
+        </message>
+        <message>
+            <location filename="../ui/archives.py" />
+            <source>保存到自定义位置</source>
+            <translation>保存到自定义位置</translation>
+        </message>
+        <message>
+            <location filename="../ui/archives.py" />
+            <source>保存到软件数据目录</source>
+            <translation>保存到软件数据目录</translation>
+        </message>
+        <message>
+            <location filename="../ui/archives.py" />
+            <source>保存失败：{error}</source>
+            <translation>保存失败：{error}</translation>
+        </message>
+        <message>
+            <location filename="../ui/archives.py" />
+            <source>保存存档</source>
+            <translation>保存存档</translation>
+        </message>
+        <message>
+            <location filename="../ui/archives.py" />
+            <source>保存成功！已保存到：{path}</source>
+            <translation>保存成功！已保存到：{path}</translation>
+        </message>
+        <message>
+            <location filename="../ui/archives.py" />
+            <source>保存时间</source>
+            <translation>保存时间</translation>
+        </message>
+        <message>
+            <location filename="../ui/archives.py" />
+            <source>取消</source>
+            <translation>取消</translation>
+        </message>
+        <message>
+            <location filename="../ui/archives.py" />
+            <source>存档名</source>
+            <translation>存档名</translation>
+        </message>
+        <message>
+            <location filename="../ui/archives.py" />
+            <source>存档名不能包含斜杠、冒号、星号、问号、双引号、尖括号或竖线。</source>
+            <translation>存档名不能包含斜杠、冒号、星号、问号、双引号、尖括号或竖线。</translation>
+        </message>
+        <message>
+            <location filename="../ui/archives.py" />
+            <source>存档名过长，请控制在 60 个字符以内。</source>
+            <translation>存档名过长，请控制在 60 个字符以内。</translation>
+        </message>
+        <message>
+            <location filename="../ui/archives.py" />
+            <source>打开</source>
+            <translation>打开</translation>
+        </message>
+        <message>
+            <location filename="../ui/archives.py" />
+            <source>打开存档</source>
+            <translation>打开存档</translation>
+        </message>
+        <message>
+            <location filename="../ui/archives.py" />
+            <source>打开新存档会替换当前环境，是否先保存当前环境？</source>
+            <translation>打开新存档会替换当前环境，是否先保存当前环境？</translation>
+        </message>
+        <message>
+            <location filename="../ui/archives.py" />
+            <source>损坏</source>
+            <translation>损坏</translation>
+        </message>
+        <message>
+            <location filename="../ui/archives.py" />
+            <source>数据目录中暂无存档</source>
+            <translation>数据目录中暂无存档</translation>
+        </message>
+        <message>
+            <location filename="../ui/archives.py" />
+            <source>数据目录：{path}</source>
+            <translation>数据目录：{path}</translation>
+        </message>
+        <message>
+            <location filename="../ui/archives.py" />
+            <source>旧版本</source>
+            <translation>旧版本</translation>
+        </message>
+        <message>
+            <location filename="../ui/archives.py" />
+            <source>旧版本存档未记录版本号</source>
+            <translation>旧版本存档未记录版本号</translation>
+        </message>
+        <message>
+            <location filename="../ui/archives.py" />
+            <source>未选择文件</source>
+            <translation>未选择文件</translation>
+        </message>
+        <message>
+            <location filename="../ui/archives.py" />
+            <source>正常</source>
+            <translation>正常</translation>
+        </message>
+        <message>
+            <location filename="../ui/archives.py" />
+            <source>浏览…</source>
+            <translation>浏览…</translation>
+        </message>
+        <message>
+            <location filename="../ui/archives.py" />
+            <source>版本号</source>
+            <translation>版本号</translation>
+        </message>
+        <message>
+            <location filename="../ui/archives.py" />
+            <source>状态</source>
+            <translation>状态</translation>
+        </message>
+        <message>
+            <location filename="../ui/archives.py" />
+            <source>覆盖</source>
+            <translation>覆盖</translation>
+        </message>
+        <message>
+            <location filename="../ui/archives.py" />
+            <source>该存档已损坏，无法读取。</source>
+            <translation>该存档已损坏，无法读取。</translation>
+        </message>
+        <message>
+            <location filename="../ui/archives.py" />
+            <source>请输入存档名。</source>
+            <translation>请输入存档名。</translation>
+        </message>
+    </context>
+    <context>
         <name>MainWindow</name>
         <message>
             <location filename="../ui/main.ui" line="14" />
@@ -134,6 +302,11 @@
             <source>Form</source>
             <translation>Form</translation>
         </message>
+        <message>
+            <location filename="../ui/help.ui" line="33" />
+            <source>目录</source>
+            <translation>目录</translation>
+        </message>
     </context>
     <context>
         <name>shezhi</name>
@@ -224,6 +397,11 @@
         </message>
         <message>
             <location filename="../ui/shezhi.ui" />
+            <source>解几计算器工程</source>
+            <translation>解几计算器工程</translation>
+        </message>
+        <message>
+            <location filename="../ui/shezhi.ui" />
             <source>所有文本框文本</source>
             <translation>所有文本框文本</translation>
         </message>
@@ -257,8 +435,8 @@
         </message>
         <message>
             <location filename="../ui/shouye.ui" line="40" />
-            <source>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;&lt;span style=" font-size:50pt; font-weight:700; color:#000000; font-family:'Times New Roman',Times,serif;"&gt;CalculusCalculator&lt;/span&gt;&lt;/p&gt;&lt;p&gt;&lt;span style=" font-size:18pt; font-family:'Times New Roman',Times,serif;; color:#000000"&gt;Author: Li Mingkang&lt;/span&gt;&lt;/p&gt;&lt;p&gt;&lt;span style=" font-size:18pt; font-family:'Times New Roman',Times,serif;; color:#000000"&gt;Contributor: CuberAHZ&lt;/span&gt;&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</source>
-            <translation>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;&lt;span style=" font-size:50pt; font-weight:700; color:#000000; font-family:'Times New Roman',Times,serif;"&gt;CalculusCalculator&lt;/span&gt;&lt;/p&gt;&lt;p&gt;&lt;span style=" font-size:18pt; font-family:'Times New Roman',Times,serif;; color:#000000"&gt;Author: Li Mingkang&lt;/span&gt;&lt;/p&gt;&lt;p&gt;&lt;span style=" font-size:18pt; font-family:'Times New Roman',Times,serif;; color:#000000"&gt;Contributor: CuberAHZ&lt;/span&gt;&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</translation>
+            <source>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;table border="0" style=" margin-top:0px; margin-bottom:0px; margin-left:0px; margin-right:0px;" width="100%" cellspacing="0" cellpadding="0"&gt;&lt;tr&gt;&lt;td&gt;&lt;p align="center"&gt;&lt;span style=" font-family:'Times New Roman','Times','serif'; font-size:64pt; font-weight:700; color:#16233a;"&gt;CalculusCalculator&lt;/span&gt;&lt;/p&gt;&lt;p align="center"&gt;&lt;span style=" font-family:'Microsoft YaHei','Segoe UI','sans-serif'; font-size:12pt; color:#1f6feb;"&gt;微积分 · 方程与不等式 · 解析几何 · 几何绘图 · 积木编程&lt;/span&gt;&lt;/p&gt;&lt;p align="center"&gt;&lt;span style=" font-family:'Microsoft YaHei','Segoe UI','sans-serif'; font-size:9pt; color:#5a6b85;"&gt;基于Python+Sympy+PySide6&lt;/span&gt;&lt;/p&gt;&lt;/td&gt;&lt;/tr&gt;&lt;/table&gt;&lt;table border="0" style=" margin-top:0px; margin-bottom:0px; margin-left:0px; margin-right:0px;" width="100%" cellspacing="0" cellpadding="40"&gt;&lt;tr&gt;&lt;td&gt;&lt;table border="0" style=" margin-top:0px; margin-bottom:0px; margin-left:0px; margin-right:0px;" width="100%" cellspacing="16" cellpadding="0"&gt;&lt;tr&gt;&lt;td width="33%" style=" vertical-align:top;"&gt;&lt;table border="1" style=" border-color:#cfdcf0; border-style:solid; margin-top:0px; margin-bottom:0px; margin-left:0px; margin-right:0px;" width="100%" cellspacing="0" cellpadding="0" bgcolor="#ffffff"&gt;&lt;tr&gt;&lt;td bgcolor="#1f6feb" style=" vertical-align:top;"&gt;&lt;p&gt;&lt;span style=" font-family:'Microsoft YaHei','Segoe UI','sans-serif'; font-size:2pt; background-color:#1f6feb;"/&gt;&lt;/p&gt;&lt;/td&gt;&lt;/tr&gt;&lt;tr&gt;&lt;td style=" vertical-align:top;"&gt;&lt;table border="0" style=" margin-top:0px; margin-bottom:0px; margin-left:0px; margin-right:0px;" width="100%" cellspacing="0" cellpadding="16"&gt;&lt;tr&gt;&lt;td style=" vertical-align:top;"&gt;&lt;p&gt;&lt;span style=" font-family:'Microsoft YaHei','Segoe UI','sans-serif'; font-weight:700; color:#16233a;"&gt;功能集成&lt;/span&gt;&lt;/p&gt;&lt;p&gt;&lt;span style=" font-family:'Microsoft YaHei','Segoe UI','sans-serif'; font-size:9pt; color:#5a6b85;"&gt;求导 · 积分 · 函数性质 · 方程与不等式&lt;br/&gt;向量 · 解三角形 · 函数绘图&lt;/span&gt;&lt;/p&gt;&lt;/td&gt;&lt;/tr&gt;&lt;/table&gt;&lt;/td&gt;&lt;/tr&gt;&lt;/table&gt;&lt;/td&gt;&lt;td width="33%" style=" vertical-align:top;"&gt;&lt;table border="1" style=" border-color:#cfdcf0; border-style:solid; margin-top:0px; margin-bottom:0px; margin-left:0px; margin-right:0px;" width="100%" cellspacing="0" cellpadding="0" bgcolor="#ffffff"&gt;&lt;tr&gt;&lt;td bgcolor="#1f6feb" style=" vertical-align:top;"&gt;&lt;p&gt;&lt;span style=" font-family:'Microsoft YaHei','Segoe UI','sans-serif'; font-size:2pt; background-color:#1f6feb;"/&gt;&lt;/p&gt;&lt;/td&gt;&lt;/tr&gt;&lt;tr&gt;&lt;td style=" vertical-align:top;"&gt;&lt;table border="0" style=" margin-top:0px; margin-bottom:0px; margin-left:0px; margin-right:0px;" width="100%" cellspacing="0" cellpadding="16"&gt;&lt;tr&gt;&lt;td style=" vertical-align:top;"&gt;&lt;p&gt;&lt;span style=" font-family:'Microsoft YaHei','Segoe UI','sans-serif'; font-weight:700; color:#16233a;"&gt;解几计算器&lt;/span&gt;&lt;/p&gt;&lt;p&gt;&lt;span style=" font-family:'Microsoft YaHei','Segoe UI','sans-serif'; font-size:9pt; color:#5a6b85;"&gt;表达式画布与圆锥曲线内核&lt;br/&gt;节点变形 · 韦达代入 · 含参定点&lt;/span&gt;&lt;/p&gt;&lt;/td&gt;&lt;/tr&gt;&lt;/table&gt;&lt;/td&gt;&lt;/tr&gt;&lt;/table&gt;&lt;/td&gt;&lt;td width="33%" style=" vertical-align:top;"&gt;&lt;table border="1" style=" border-color:#cfdcf0; border-style:solid; margin-top:0px; margin-bottom:0px; margin-left:0px; margin-right:0px;" width="100%" cellspacing="0" cellpadding="0" bgcolor="#ffffff"&gt;&lt;tr&gt;&lt;td bgcolor="#1f6feb" style=" vertical-align:top;"&gt;&lt;p&gt;&lt;span style=" font-family:'Microsoft YaHei','Segoe UI','sans-serif'; font-size:2pt; background-color:#1f6feb;"/&gt;&lt;/p&gt;&lt;/td&gt;&lt;/tr&gt;&lt;tr&gt;&lt;td style=" vertical-align:top;"&gt;&lt;table border="0" style=" margin-top:0px; margin-bottom:0px; margin-left:0px; margin-right:0px;" width="100%" cellspacing="0" cellpadding="16"&gt;&lt;tr&gt;&lt;td style=" vertical-align:top;"&gt;&lt;p&gt;&lt;span style=" font-family:'Microsoft YaHei','Segoe UI','sans-serif'; font-weight:700; color:#16233a;"&gt;几何绘图&lt;/span&gt;&lt;/p&gt;&lt;p&gt;&lt;span style=" font-family:'Microsoft YaHei','Segoe UI','sans-serif'; font-size:9pt; color:#5a6b85;"&gt;平面 19 构造 + 32 计算，立体 12 + 22&lt;br/&gt;2D / 3D 绘图与斜二测画法&lt;/span&gt;&lt;/p&gt;&lt;/td&gt;&lt;/tr&gt;&lt;/table&gt;&lt;/td&gt;&lt;/tr&gt;&lt;/table&gt;&lt;/td&gt;&lt;/tr&gt;&lt;tr&gt;&lt;td style=" vertical-align:top;"&gt;&lt;table border="1" style=" border-color:#cfdcf0; border-style:solid; margin-top:0px; margin-bottom:0px; margin-left:0px; margin-right:0px;" width="100%" cellspacing="0" cellpadding="0" bgcolor="#ffffff"&gt;&lt;tr&gt;&lt;td bgcolor="#1f6feb" style=" vertical-align:top;"&gt;&lt;p&gt;&lt;span style=" font-family:'Microsoft YaHei','Segoe UI','sans-serif'; font-size:2pt; background-color:#1f6feb;"/&gt;&lt;/p&gt;&lt;/td&gt;&lt;/tr&gt;&lt;tr&gt;&lt;td style=" vertical-align:top;"&gt;&lt;table border="0" style=" margin-top:0px; margin-bottom:0px; margin-left:0px; margin-right:0px;" width="100%" cellspacing="0" cellpadding="16"&gt;&lt;tr&gt;&lt;td style=" vertical-align:top;"&gt;&lt;p&gt;&lt;span style=" font-family:'Microsoft YaHei','Segoe UI','sans-serif'; font-weight:700; color:#16233a;"&gt;积木编辑器&lt;/span&gt;&lt;/p&gt;&lt;p&gt;&lt;span style=" font-family:'Microsoft YaHei','Segoe UI','sans-serif'; font-size:9pt; color:#5a6b85;"&gt;拖拽积木搭出计算流程&lt;br/&gt;每一步结果实时渲染&lt;/span&gt;&lt;/p&gt;&lt;/td&gt;&lt;/tr&gt;&lt;/table&gt;&lt;/td&gt;&lt;/tr&gt;&lt;/table&gt;&lt;/td&gt;&lt;td style=" vertical-align:top;"&gt;&lt;table border="1" style=" border-color:#cfdcf0; border-style:solid; margin-top:0px; margin-bottom:0px; margin-left:0px; margin-right:0px;" width="100%" cellspacing="0" cellpadding="0" bgcolor="#ffffff"&gt;&lt;tr&gt;&lt;td bgcolor="#1f6feb" style=" vertical-align:top;"&gt;&lt;p&gt;&lt;span style=" font-family:'Microsoft YaHei','Segoe UI','sans-serif'; font-size:2pt; background-color:#1f6feb;"/&gt;&lt;/p&gt;&lt;/td&gt;&lt;/tr&gt;&lt;tr&gt;&lt;td style=" vertical-align:top;"&gt;&lt;table border="0" style=" margin-top:0px; margin-bottom:0px; margin-left:0px; margin-right:0px;" width="100%" cellspacing="0" cellpadding="16"&gt;&lt;tr&gt;&lt;td style=" vertical-align:top;"&gt;&lt;p&gt;&lt;span style=" font-family:'Microsoft YaHei','Segoe UI','sans-serif'; font-weight:700; color:#16233a;"&gt;缓存区&lt;/span&gt;&lt;/p&gt;&lt;p&gt;&lt;span style=" font-family:'Microsoft YaHei','Segoe UI','sans-serif'; font-size:9pt; color:#5a6b85;"&gt;表达式缓存与 MathLive 可视化输入&lt;br/&gt;文件菜单的 .cca 存档可还原现场&lt;/span&gt;&lt;/p&gt;&lt;/td&gt;&lt;/tr&gt;&lt;/table&gt;&lt;/td&gt;&lt;/tr&gt;&lt;/table&gt;&lt;/td&gt;&lt;td style=" vertical-align:top;"&gt;&lt;table border="1" style=" border-color:#cfdcf0; border-style:solid; margin-top:0px; margin-bottom:0px; margin-left:0px; margin-right:0px;" width="100%" cellspacing="0" cellpadding="0" bgcolor="#ffffff"&gt;&lt;tr&gt;&lt;td bgcolor="#1f6feb" style=" vertical-align:top;"&gt;&lt;p&gt;&lt;span style=" font-family:'Microsoft YaHei','Segoe UI','sans-serif'; font-size:2pt; background-color:#1f6feb;"/&gt;&lt;/p&gt;&lt;/td&gt;&lt;/tr&gt;&lt;tr&gt;&lt;td style=" vertical-align:top;"&gt;&lt;table border="0" style=" margin-top:0px; margin-bottom:0px; margin-left:0px; margin-right:0px;" width="100%" cellspacing="0" cellpadding="16"&gt;&lt;tr&gt;&lt;td style=" vertical-align:top;"&gt;&lt;p&gt;&lt;span style=" font-family:'Microsoft YaHei','Segoe UI','sans-serif'; font-weight:700; color:#16233a;"&gt;帮助 · 设置&lt;/span&gt;&lt;/p&gt;&lt;p&gt;&lt;span style=" font-family:'Microsoft YaHei','Segoe UI','sans-serif'; font-size:9pt; color:#5a6b85;"&gt;完整帮助文档与新手引导教学&lt;br/&gt;中英文界面、明暗主题&lt;/span&gt;&lt;/p&gt;&lt;/td&gt;&lt;/tr&gt;&lt;/table&gt;&lt;/td&gt;&lt;/tr&gt;&lt;/table&gt;&lt;/td&gt;&lt;/tr&gt;&lt;/table&gt;&lt;/td&gt;&lt;/tr&gt;&lt;/table&gt;&lt;table border="0" style=" margin-top:0px; margin-bottom:0px; margin-left:0px; margin-right:0px;" width="100%" cellspacing="0" cellpadding="0"&gt;&lt;tr&gt;&lt;td&gt;&lt;p align="center"&gt;&lt;span style=" font-family:'Microsoft YaHei','Segoe UI','sans-serif'; font-size:9pt; color:#5a6b85;"&gt;输入使用&amp;quot;$&amp;quot;+Latex公式或直接输入Sympy表达式&lt;/span&gt;&lt;/p&gt;&lt;p align="center"&gt;&lt;span style=" font-family:'Microsoft YaHei','Segoe UI','sans-serif'; font-size:8.5pt; color:#7a8aa3;"&gt;v{version} · Author: Li Mingkang · Contributor: CuberAHZ&lt;/span&gt;&lt;/p&gt;&lt;/td&gt;&lt;/tr&gt;&lt;/table&gt;&lt;/body&gt;&lt;/html&gt;</source>
+            <translation>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;table border="0" style=" margin-top:0px; margin-bottom:0px; margin-left:0px; margin-right:0px;" width="100%" cellspacing="0" cellpadding="0"&gt;&lt;tr&gt;&lt;td&gt;&lt;p align="center"&gt;&lt;span style=" font-family:'Times New Roman','Times','serif'; font-size:64pt; font-weight:700; color:#16233a;"&gt;CalculusCalculator&lt;/span&gt;&lt;/p&gt;&lt;p align="center"&gt;&lt;span style=" font-family:'Microsoft YaHei','Segoe UI','sans-serif'; font-size:12pt; color:#1f6feb;"&gt;微积分 · 方程与不等式 · 解析几何 · 几何绘图 · 积木编程&lt;/span&gt;&lt;/p&gt;&lt;p align="center"&gt;&lt;span style=" font-family:'Microsoft YaHei','Segoe UI','sans-serif'; font-size:9pt; color:#5a6b85;"&gt;基于Python+Sympy+PySide6&lt;/span&gt;&lt;/p&gt;&lt;/td&gt;&lt;/tr&gt;&lt;/table&gt;&lt;table border="0" style=" margin-top:0px; margin-bottom:0px; margin-left:0px; margin-right:0px;" width="100%" cellspacing="0" cellpadding="40"&gt;&lt;tr&gt;&lt;td&gt;&lt;table border="0" style=" margin-top:0px; margin-bottom:0px; margin-left:0px; margin-right:0px;" width="100%" cellspacing="16" cellpadding="0"&gt;&lt;tr&gt;&lt;td width="33%" style=" vertical-align:top;"&gt;&lt;table border="1" style=" border-color:#cfdcf0; border-style:solid; margin-top:0px; margin-bottom:0px; margin-left:0px; margin-right:0px;" width="100%" cellspacing="0" cellpadding="0" bgcolor="#ffffff"&gt;&lt;tr&gt;&lt;td bgcolor="#1f6feb" style=" vertical-align:top;"&gt;&lt;p&gt;&lt;span style=" font-family:'Microsoft YaHei','Segoe UI','sans-serif'; font-size:2pt; background-color:#1f6feb;"/&gt;&lt;/p&gt;&lt;/td&gt;&lt;/tr&gt;&lt;tr&gt;&lt;td style=" vertical-align:top;"&gt;&lt;table border="0" style=" margin-top:0px; margin-bottom:0px; margin-left:0px; margin-right:0px;" width="100%" cellspacing="0" cellpadding="16"&gt;&lt;tr&gt;&lt;td style=" vertical-align:top;"&gt;&lt;p&gt;&lt;span style=" font-family:'Microsoft YaHei','Segoe UI','sans-serif'; font-weight:700; color:#16233a;"&gt;功能集成&lt;/span&gt;&lt;/p&gt;&lt;p&gt;&lt;span style=" font-family:'Microsoft YaHei','Segoe UI','sans-serif'; font-size:9pt; color:#5a6b85;"&gt;求导 · 积分 · 函数性质 · 方程与不等式&lt;br/&gt;向量 · 解三角形 · 函数绘图&lt;/span&gt;&lt;/p&gt;&lt;/td&gt;&lt;/tr&gt;&lt;/table&gt;&lt;/td&gt;&lt;/tr&gt;&lt;/table&gt;&lt;/td&gt;&lt;td width="33%" style=" vertical-align:top;"&gt;&lt;table border="1" style=" border-color:#cfdcf0; border-style:solid; margin-top:0px; margin-bottom:0px; margin-left:0px; margin-right:0px;" width="100%" cellspacing="0" cellpadding="0" bgcolor="#ffffff"&gt;&lt;tr&gt;&lt;td bgcolor="#1f6feb" style=" vertical-align:top;"&gt;&lt;p&gt;&lt;span style=" font-family:'Microsoft YaHei','Segoe UI','sans-serif'; font-size:2pt; background-color:#1f6feb;"/&gt;&lt;/p&gt;&lt;/td&gt;&lt;/tr&gt;&lt;tr&gt;&lt;td style=" vertical-align:top;"&gt;&lt;table border="0" style=" margin-top:0px; margin-bottom:0px; margin-left:0px; margin-right:0px;" width="100%" cellspacing="0" cellpadding="16"&gt;&lt;tr&gt;&lt;td style=" vertical-align:top;"&gt;&lt;p&gt;&lt;span style=" font-family:'Microsoft YaHei','Segoe UI','sans-serif'; font-weight:700; color:#16233a;"&gt;解几计算器&lt;/span&gt;&lt;/p&gt;&lt;p&gt;&lt;span style=" font-family:'Microsoft YaHei','Segoe UI','sans-serif'; font-size:9pt; color:#5a6b85;"&gt;表达式画布与圆锥曲线内核&lt;br/&gt;节点变形 · 韦达代入 · 含参定点&lt;/span&gt;&lt;/p&gt;&lt;/td&gt;&lt;/tr&gt;&lt;/table&gt;&lt;/td&gt;&lt;/tr&gt;&lt;/table&gt;&lt;/td&gt;&lt;td width="33%" style=" vertical-align:top;"&gt;&lt;table border="1" style=" border-color:#cfdcf0; border-style:solid; margin-top:0px; margin-bottom:0px; margin-left:0px; margin-right:0px;" width="100%" cellspacing="0" cellpadding="0" bgcolor="#ffffff"&gt;&lt;tr&gt;&lt;td bgcolor="#1f6feb" style=" vertical-align:top;"&gt;&lt;p&gt;&lt;span style=" font-family:'Microsoft YaHei','Segoe UI','sans-serif'; font-size:2pt; background-color:#1f6feb;"/&gt;&lt;/p&gt;&lt;/td&gt;&lt;/tr&gt;&lt;tr&gt;&lt;td style=" vertical-align:top;"&gt;&lt;table border="0" style=" margin-top:0px; margin-bottom:0px; margin-left:0px; margin-right:0px;" width="100%" cellspacing="0" cellpadding="16"&gt;&lt;tr&gt;&lt;td style=" vertical-align:top;"&gt;&lt;p&gt;&lt;span style=" font-family:'Microsoft YaHei','Segoe UI','sans-serif'; font-weight:700; color:#16233a;"&gt;几何绘图&lt;/span&gt;&lt;/p&gt;&lt;p&gt;&lt;span style=" font-family:'Microsoft YaHei','Segoe UI','sans-serif'; font-size:9pt; color:#5a6b85;"&gt;平面 19 构造 + 32 计算，立体 12 + 22&lt;br/&gt;2D / 3D 绘图与斜二测画法&lt;/span&gt;&lt;/p&gt;&lt;/td&gt;&lt;/tr&gt;&lt;/table&gt;&lt;/td&gt;&lt;/tr&gt;&lt;/table&gt;&lt;/td&gt;&lt;/tr&gt;&lt;tr&gt;&lt;td style=" vertical-align:top;"&gt;&lt;table border="1" style=" border-color:#cfdcf0; border-style:solid; margin-top:0px; margin-bottom:0px; margin-left:0px; margin-right:0px;" width="100%" cellspacing="0" cellpadding="0" bgcolor="#ffffff"&gt;&lt;tr&gt;&lt;td bgcolor="#1f6feb" style=" vertical-align:top;"&gt;&lt;p&gt;&lt;span style=" font-family:'Microsoft YaHei','Segoe UI','sans-serif'; font-size:2pt; background-color:#1f6feb;"/&gt;&lt;/p&gt;&lt;/td&gt;&lt;/tr&gt;&lt;tr&gt;&lt;td style=" vertical-align:top;"&gt;&lt;table border="0" style=" margin-top:0px; margin-bottom:0px; margin-left:0px; margin-right:0px;" width="100%" cellspacing="0" cellpadding="16"&gt;&lt;tr&gt;&lt;td style=" vertical-align:top;"&gt;&lt;p&gt;&lt;span style=" font-family:'Microsoft YaHei','Segoe UI','sans-serif'; font-weight:700; color:#16233a;"&gt;积木编辑器&lt;/span&gt;&lt;/p&gt;&lt;p&gt;&lt;span style=" font-family:'Microsoft YaHei','Segoe UI','sans-serif'; font-size:9pt; color:#5a6b85;"&gt;拖拽积木搭出计算流程&lt;br/&gt;每一步结果实时渲染&lt;/span&gt;&lt;/p&gt;&lt;/td&gt;&lt;/tr&gt;&lt;/table&gt;&lt;/td&gt;&lt;/tr&gt;&lt;/table&gt;&lt;/td&gt;&lt;td style=" vertical-align:top;"&gt;&lt;table border="1" style=" border-color:#cfdcf0; border-style:solid; margin-top:0px; margin-bottom:0px; margin-left:0px; margin-right:0px;" width="100%" cellspacing="0" cellpadding="0" bgcolor="#ffffff"&gt;&lt;tr&gt;&lt;td bgcolor="#1f6feb" style=" vertical-align:top;"&gt;&lt;p&gt;&lt;span style=" font-family:'Microsoft YaHei','Segoe UI','sans-serif'; font-size:2pt; background-color:#1f6feb;"/&gt;&lt;/p&gt;&lt;/td&gt;&lt;/tr&gt;&lt;tr&gt;&lt;td style=" vertical-align:top;"&gt;&lt;table border="0" style=" margin-top:0px; margin-bottom:0px; margin-left:0px; margin-right:0px;" width="100%" cellspacing="0" cellpadding="16"&gt;&lt;tr&gt;&lt;td style=" vertical-align:top;"&gt;&lt;p&gt;&lt;span style=" font-family:'Microsoft YaHei','Segoe UI','sans-serif'; font-weight:700; color:#16233a;"&gt;缓存区&lt;/span&gt;&lt;/p&gt;&lt;p&gt;&lt;span style=" font-family:'Microsoft YaHei','Segoe UI','sans-serif'; font-size:9pt; color:#5a6b85;"&gt;表达式缓存与 MathLive 可视化输入&lt;br/&gt;文件菜单的 .cca 存档可还原现场&lt;/span&gt;&lt;/p&gt;&lt;/td&gt;&lt;/tr&gt;&lt;/table&gt;&lt;/td&gt;&lt;/tr&gt;&lt;/table&gt;&lt;/td&gt;&lt;td style=" vertical-align:top;"&gt;&lt;table border="1" style=" border-color:#cfdcf0; border-style:solid; margin-top:0px; margin-bottom:0px; margin-left:0px; margin-right:0px;" width="100%" cellspacing="0" cellpadding="0" bgcolor="#ffffff"&gt;&lt;tr&gt;&lt;td bgcolor="#1f6feb" style=" vertical-align:top;"&gt;&lt;p&gt;&lt;span style=" font-family:'Microsoft YaHei','Segoe UI','sans-serif'; font-size:2pt; background-color:#1f6feb;"/&gt;&lt;/p&gt;&lt;/td&gt;&lt;/tr&gt;&lt;tr&gt;&lt;td style=" vertical-align:top;"&gt;&lt;table border="0" style=" margin-top:0px; margin-bottom:0px; margin-left:0px; margin-right:0px;" width="100%" cellspacing="0" cellpadding="16"&gt;&lt;tr&gt;&lt;td style=" vertical-align:top;"&gt;&lt;p&gt;&lt;span style=" font-family:'Microsoft YaHei','Segoe UI','sans-serif'; font-weight:700; color:#16233a;"&gt;帮助 · 设置&lt;/span&gt;&lt;/p&gt;&lt;p&gt;&lt;span style=" font-family:'Microsoft YaHei','Segoe UI','sans-serif'; font-size:9pt; color:#5a6b85;"&gt;完整帮助文档与新手引导教学&lt;br/&gt;中英文界面、明暗主题&lt;/span&gt;&lt;/p&gt;&lt;/td&gt;&lt;/tr&gt;&lt;/table&gt;&lt;/td&gt;&lt;/tr&gt;&lt;/table&gt;&lt;/td&gt;&lt;/tr&gt;&lt;/table&gt;&lt;/td&gt;&lt;/tr&gt;&lt;/table&gt;&lt;table border="0" style=" margin-top:0px; margin-bottom:0px; margin-left:0px; margin-right:0px;" width="100%" cellspacing="0" cellpadding="0"&gt;&lt;tr&gt;&lt;td&gt;&lt;p align="center"&gt;&lt;span style=" font-family:'Microsoft YaHei','Segoe UI','sans-serif'; font-size:9pt; color:#5a6b85;"&gt;输入使用&amp;quot;$&amp;quot;+Latex公式或直接输入Sympy表达式&lt;/span&gt;&lt;/p&gt;&lt;p align="center"&gt;&lt;span style=" font-family:'Microsoft YaHei','Segoe UI','sans-serif'; font-size:8.5pt; color:#7a8aa3;"&gt;v{version} · Author: Li Mingkang · Contributor: CuberAHZ&lt;/span&gt;&lt;/p&gt;&lt;/td&gt;&lt;/tr&gt;&lt;/table&gt;&lt;/body&gt;&lt;/html&gt;</translation>
         </message>
     </context>
     <context>
@@ -3551,6 +3729,32 @@
         <message>
             <source>结果为</source>
             <translation>结果为</translation>
+        </message>
+        <message>
+            <source>输入表达式、方程或含函数的表达式，例如 2*(x+1)、x^2=4、sin(x)+1；输入 (a, b) 添加点。</source>
+            <translation>输入表达式、方程或含函数的表达式，例如 2*(x+1)、x^2=4、sin(x)+1；输入 (a, b) 添加点。</translation>
+        </message>
+        <message>
+            <source>确定清空右侧计算区的所有卡片吗？
+存储区不受影响，此操作可以撤销。</source>
+            <translation>确定清空右侧计算区的所有卡片吗？
+存储区不受影响，此操作可以撤销。</translation>
+        </message>
+        <message>
+            <source>解集为：
+{solutions}
+
+当前只能把有限个根添加为卡片。</source>
+            <translation>解集为：
+{solutions}
+
+当前只能把有限个根添加为卡片。</translation>
+        </message>
+        <message>
+            <source>这些条件在实数范围内无解：解出的半轴为虚数或为零。
+椭圆需要 焦距 &lt; 长轴长 且 0 &lt; e &lt; 1；双曲线需要 焦距 &gt; 实轴长 且 e &gt; 1。</source>
+            <translation>这些条件在实数范围内无解：解出的半轴为虚数或为零。
+椭圆需要 焦距 &lt; 长轴长 且 0 &lt; e &lt; 1；双曲线需要 焦距 &gt; 实轴长 且 e &gt; 1。</translation>
         </message>
     </context>
 </TS>
