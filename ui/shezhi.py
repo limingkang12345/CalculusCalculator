@@ -1,7 +1,10 @@
 from ui.ui_shezhi import *
 from PySide6.QtWidgets import QWidget, QMessageBox
 from PySide6.QtCore import Qt
-from core.settings import current_language, current_theme, clear_settings_file
+from core.settings import (
+    current_language, current_theme, clear_settings_file,
+    SAVE_FILTER_KEYS, default_save_filters, save_save_filters,
+)
 
 
 class Shezhi(QWidget, Ui_shezhi):
@@ -22,25 +25,17 @@ class Shezhi(QWidget, Ui_shezhi):
             self.shezhi_qianse.setChecked(True)
         # 恢复上次存档过滤设置（首次使用时所有项全勾选）
         saved = getattr(self.main_window, 'save_filters', None)
-        if saved is not None:
-            self._apply_saved_filters(saved)
+        self._apply_saved_filters(saved if isinstance(saved, dict) else default_save_filters())
         self.shezhi_yingyong.clicked.connect(self.on_apply)
         self.shezhi_qingchu.clicked.connect(self.on_clear_settings)
 
     def _apply_saved_filters(self, saved):
         """将已保存的过滤设置还原到 QListWidget 的勾选状态。"""
-        mapping = [
-            (0, "fs"), (1, "eqs"), (2, "rels"),
-            (3, "vs"), (4, "cache"), (5, "pjs"),
-            (6, "ljs"), (7, "blockly"), (8, "texts"),
-            (9, "combos"), (10, "views"), (11, "save_settings"),
-        ]
-        # 先全部取消，再按要求勾选
-        for i in range(self.shezhi_cundang.count()):
-            self.shezhi_cundang.item(i).setCheckState(Qt.Unchecked)
-        for idx, key in mapping:
-            if saved.get(key, True):
-                self.shezhi_cundang.item(idx).setCheckState(Qt.Checked)
+        for index in range(self.shezhi_cundang.count()):
+            key = SAVE_FILTER_KEYS[index] if index < len(SAVE_FILTER_KEYS) else None
+            checked = key is None or saved.get(key, True)
+            self.shezhi_cundang.item(index).setCheckState(
+                Qt.Checked if checked else Qt.Unchecked)
 
     def on_apply(self):
         # 语言切换
@@ -58,25 +53,15 @@ class Shezhi(QWidget, Ui_shezhi):
         save_theme(theme)
 
         # 存档设置：将勾选状态写入 MainWindow.save_filters，
-        # 供 saves.py 存档/读档时决定哪些数据类别生效
-        def _checked(idx):
-            it = self.shezhi_cundang.item(idx)
-            return it is not None and it.checkState() == Qt.Checked
+        # 供 saves.py 存档/读档时决定哪些数据类别生效，并持久化到设置文件
+        def _checked(index):
+            it = self.shezhi_cundang.item(index)
+            return it is None or it.checkState() == Qt.Checked
 
-        self.main_window.save_filters = {
-            "fs":            _checked(0),   # 函数列表
-            "eqs":           _checked(1),   # 方程列表（方程组）
-            "rels":          _checked(2),   # 不等式列表（不等式组）
-            "vs":            _checked(3),   # 向量列表
-            "cache":         _checked(4),   # 所有缓存区内容
-            "pjs":           _checked(5),   # 平面几何对象列表
-            "ljs":           _checked(6),   # 立体几何对象列表
-            "blockly":       _checked(7),   # 积木编辑区工程
-            "texts":         _checked(8),   # 所有文本框文本
-            "combos":        _checked(9),   # 所有选择框选项
-            "views":         _checked(10),  # 所有表达式显示框内容
-            "save_settings": _checked(11),  # 所有设置选项
-        }
+        filters = {key: _checked(index) for index, key in enumerate(SAVE_FILTER_KEYS)}
+        if self.main_window is not None:
+            self.main_window.save_filters = filters
+        save_save_filters(filters)
 
     def on_clear_settings(self):
         """清除设置文件：先警告，再二次确认；确认后删除文件并恢复默认界面。"""
@@ -113,6 +98,12 @@ class Shezhi(QWidget, Ui_shezhi):
             self.main_window.light()
         # 删除刚写入的设置文件，达到“清除”效果
         clear_settings_file()
+
+        # 存档设置同时回到默认（全部勾选），避免内存里还留着旧的过滤条件
+        defaults = default_save_filters()
+        if self.main_window is not None:
+            self.main_window.save_filters = defaults
+        self._apply_saved_filters(defaults)
 
         # 同步本页单选按钮到默认（中文 / 浅色）
         self.shezhi_zhongwen.setChecked(True)

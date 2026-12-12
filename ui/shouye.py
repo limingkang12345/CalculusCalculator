@@ -8,15 +8,24 @@ from PySide6.QtGui import QFont, QFontMetrics
 _TITLE_TEXT = "CalculusCalculator"
 _TITLE_SIZE_RE = re.compile(r"(font-size:)(\d+)(pt)")
 
-# 首页背景渐变（对角线，左上→右下），与 v2 首页一致：
-# 浅色模式蓝→白；深色模式深紫→黑。
+# 标题字号上限（.ui 中为设计值，窄窗口时按比例缩小）
+_TITLE_MAX_PT = 64
+
+# 首页背景渐变（对角线，左上→右下）：
+# 浅色模式天蓝→白；深色模式紫罗兰→深紫黑，两端都留出明显色相，避免近似纯白/纯黑。
 _HOME_GRADIENT = {
-    'light': 'background-color: qlineargradient(spread:pad, x1:0, y1:0, x2:1, y2:1, stop:0 rgba(0, 120, 240, 255), stop:1 rgba(255, 255, 255, 255));',
-    'dark': 'background-color: qlineargradient(spread:pad, x1:0, y1:0, x2:1, y2:1, stop:0 rgba(140, 82, 220, 255), stop:1 rgba(0, 0, 0, 255));',
+    'light': 'background-color: qlineargradient(spread:pad, x1:0, y1:0, x2:1, y2:1, stop:0 rgba(158, 193, 238, 255), stop:1 rgba(255, 255, 255, 255));',
+    'dark': 'background-color: qlineargradient(spread:pad, x1:0, y1:0, x2:1, y2:1, stop:0 rgba(84, 54, 128, 255), stop:1 rgba(20, 17, 30, 255));',
 }
 
-# 深色模式下的文字配色替换（键为 .ui 中使用的浅色值）
+# 深色模式下的配色替换（键为 .ui 中使用的浅色值）
 _DARK_COLORS = {
+    '#16233a': '#f2f4fa',
+    '#1f6feb': '#8ab6ff',
+    '#5a6b85': '#c6cede',
+    '#7a8aa3': '#98a3b8',
+    '#cfdcf0': '#413a58',
+    '#ffffff': '#211e2d',
     '#000000': '#ffffff',
 }
 
@@ -31,8 +40,18 @@ def _swap_colors(html, dark):
     return html
 
 
+def _fill_version(html):
+    """把富文本中的版本占位符替换为当前程序版本号。"""
+
+    try:
+        from core.settings import APP_VERSION
+    except Exception:
+        return html.replace('{version}', '')
+    return html.replace('{version}', APP_VERSION)
+
+
 class Shouye(QWidget, Ui_shouye):
-    """首页：标题横幅。
+    """首页：品牌横幅 + 六张功能卡片 + 上手提示。
 
     界面为单个 QLabel，富文本只用 Qt 富文本引擎支持的基本标签，不依赖
     QWebEngineView；深色主题下背景渐变与文字颜色随之切换。
@@ -69,7 +88,7 @@ class Shouye(QWidget, Ui_shouye):
 
         dark = theme == 'dark'
         self.shouye_welcome.setStyleSheet(_HOME_GRADIENT['dark' if dark else 'light'])
-        self._title_html = _swap_colors(self._base_html, dark)
+        self._home_html = _swap_colors(_fill_version(self._base_html), dark)
         self._fit_title()
 
     def resizeEvent(self, event):
@@ -91,11 +110,11 @@ class Shouye(QWidget, Ui_shouye):
             text_w = 0
         if text_w <= 0:
             return
-        pt = max(14, min(75, int(75 * avail / text_w)))
+        pt = max(14, min(_TITLE_MAX_PT, int(75 * avail / text_w)))
 
         def resize_title(match):
             return match.group(1) + str(pt) + match.group(3)
 
-        new_html = _TITLE_SIZE_RE.sub(resize_title, self._title_html, count=1)
+        new_html = _TITLE_SIZE_RE.sub(resize_title, self._home_html, count=1)
         if new_html != label.text():
             label.setText(new_html)

@@ -4,7 +4,7 @@ from PySide6.QtGui import QColor, QIcon, QAction
 from qdarktheme import setup_theme
 
 from ui.ui_main import Ui_MainWindow
-from core.settings import apply_language, save_language, save_theme
+from core.settings import apply_language, save_language, save_theme, load_save_filters
 
 import webbrowser, sys, os
 import ui
@@ -197,6 +197,8 @@ class MainWindow(QMainWindow):
         self.tabs_n = [1] * len(ui.tabs_list)
         self.eqs, self.rels, self.vs, self.ss = {}, {}, {}, {}
         self.cache = []
+        self.save_filters = load_save_filters()
+        self.archive_path = ""
         self.set_app_icon()
         self.create_tab(0)
 
@@ -255,11 +257,11 @@ class MainWindow(QMainWindow):
             self.show_guide()
 
     def _save_file(self):
-        from functions.saves import savefile
+        from core.saves import savefile
         savefile(self)
 
     def _open_file(self):
-        from functions.saves import openfile
+        from core.saves import openfile
         openfile(self)
 
     def show_guide(self):
@@ -513,7 +515,7 @@ class MainWindow(QMainWindow):
             def run(*_args):
                 del _args
                 if i == 0:
-                    from math_input.math_input import open_formula_dialog
+                    from core.math_input import open_formula_dialog
                     open_formula_dialog(lineedit)
                 elif i == 1:
                     from ui.huancun import open_cache

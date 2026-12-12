@@ -1,9 +1,9 @@
 # -*- coding: utf-8 -*-
 
 ################################################################################
-## Form generated from reading UI file 'shezhiQYERQV.ui'
+## Form generated from reading UI file 'shezhixogUty.ui'
 ##
-## Created by: Qt User Interface Compiler version 6.11.1
+## Created by: Qt User Interface Compiler version 6.11.2
 ##
 ## WARNING! All changes made in this file will be lost when recompiling UI file!
 ################################################################################
@@ -93,6 +93,8 @@ class Ui_shezhi(object):
         __qlistwidgetitem10.setCheckState(Qt.Checked)
         __qlistwidgetitem11 = QListWidgetItem(self.shezhi_cundang)
         __qlistwidgetitem11.setCheckState(Qt.Checked)
+        __qlistwidgetitem12 = QListWidgetItem(self.shezhi_cundang)
+        __qlistwidgetitem12.setCheckState(Qt.Checked)
         self.shezhi_cundang.setObjectName(u"shezhi_cundang")
         self.shezhi_cundang.setSelectionRectVisible(False)
 
@@ -147,13 +149,15 @@ class Ui_shezhi(object):
         ___qlistwidgetitem7 = self.shezhi_cundang.item(7)
         ___qlistwidgetitem7.setText(QCoreApplication.translate("shezhi", u"\u79ef\u6728\u7f16\u8f91\u533a\u5de5\u7a0b", None))
         ___qlistwidgetitem8 = self.shezhi_cundang.item(8)
-        ___qlistwidgetitem8.setText(QCoreApplication.translate("shezhi", u"\u6240\u6709\u6587\u672c\u6846\u6587\u672c", None))
+        ___qlistwidgetitem8.setText(QCoreApplication.translate("shezhi", u"\u89e3\u51e0\u8ba1\u7b97\u5668\u5de5\u7a0b", None))
         ___qlistwidgetitem9 = self.shezhi_cundang.item(9)
-        ___qlistwidgetitem9.setText(QCoreApplication.translate("shezhi", u"\u6240\u6709\u9009\u62e9\u6846\u9009\u9879", None))
+        ___qlistwidgetitem9.setText(QCoreApplication.translate("shezhi", u"\u6240\u6709\u6587\u672c\u6846\u6587\u672c", None))
         ___qlistwidgetitem10 = self.shezhi_cundang.item(10)
-        ___qlistwidgetitem10.setText(QCoreApplication.translate("shezhi", u"\u6240\u6709\u8868\u8fbe\u5f0f\u663e\u793a\u6846\u5185\u5bb9", None))
+        ___qlistwidgetitem10.setText(QCoreApplication.translate("shezhi", u"\u6240\u6709\u9009\u62e9\u6846\u9009\u9879", None))
         ___qlistwidgetitem11 = self.shezhi_cundang.item(11)
-        ___qlistwidgetitem11.setText(QCoreApplication.translate("shezhi", u"\u6240\u6709\u8bbe\u7f6e\u9009\u9879", None))
+        ___qlistwidgetitem11.setText(QCoreApplication.translate("shezhi", u"\u6240\u6709\u8868\u8fbe\u5f0f\u663e\u793a\u6846\u5185\u5bb9", None))
+        ___qlistwidgetitem12 = self.shezhi_cundang.item(12)
+        ___qlistwidgetitem12.setText(QCoreApplication.translate("shezhi", u"\u6240\u6709\u8bbe\u7f6e\u9009\u9879", None))
         self.shezhi_cundang.setSortingEnabled(__sortingEnabled)
 
         self.shezhi_yingyong.setText(QCoreApplication.translate("shezhi", u"\u5e94\u7528", None))
