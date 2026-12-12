@@ -3259,10 +3259,16 @@ COMMON_EQUATIONS = (
         QT_TRANSLATE_NOOP("expr_calculator", "椭圆"),
         (
             (
-                QT_TRANSLATE_NOOP("expr_calculator", "标准方程 x²/a²+y²/b²=1"),
+                QT_TRANSLATE_NOOP("expr_calculator", "横轴 x²/a²+y²/b²=1"),
                 "x**2/(({a})**2)+y**2/(({b})**2)=1",
                 ("a", "b"),
-                QT_TRANSLATE_NOOP("expr_calculator", "a 为长半轴，b 为短半轴"),
+                QT_TRANSLATE_NOOP("expr_calculator", "a 为长半轴，b 为短半轴，焦点在 x 轴上"),
+            ),
+            (
+                QT_TRANSLATE_NOOP("expr_calculator", "纵轴 y²/a²+x²/b²=1"),
+                "y**2/(({a})**2)+x**2/(({b})**2)=1",
+                ("a", "b"),
+                QT_TRANSLATE_NOOP("expr_calculator", "a 为长半轴，b 为短半轴，焦点在 y 轴上"),
             ),
         ),
     ),
@@ -3607,6 +3613,58 @@ def _condition_equations(type_name, name, variant, param_names, base_expression,
     raise ValueError(_t("未知条件：") + name)
 
 
+PARABOLA_OPENINGS = {0: "+x", 1: "-x", 2: "+y", 3: "-y"}
+
+
+def _check_curve_equation(equation, type_name, variant) -> None:
+    if not isinstance(equation, sympy.Eq):
+        return
+    expression = sympy.expand(equation.lhs - equation.rhs)
+    if expression.has(sympy.zoo, sympy.nan, sympy.oo):
+        raise ValueError(_t("参数取值使分母为 0，请检查 a、b、r、p 等参数"))
+    if type_name == "直线":
+        try:
+            Line.from_expression(expression)
+        except Exception:
+            raise ValueError(_t("A、B 不能同时为 0，否则不是直线")) from None
+        return
+    if type_name not in ("圆", "椭圆", "双曲线", "抛物线"):
+        return
+    try:
+        conic = Conic(expression)
+    except Exception as exc:
+        raise ValueError(_t("生成的方程不是二次曲线：") + str(exc)) from None
+    if type_name == "圆":
+        if sympy.simplify(conic.a) == 0:
+            raise ValueError(_t("半径必须大于 0"))
+        return
+    if type_name == "抛物线":
+        if conic.p is None or sympy.simplify(conic.p) == 0:
+            raise ValueError(_t("p 不能为 0，否则曲线退化成一条直线"))
+        expected = PARABOLA_OPENINGS.get(variant)
+        if expected is not None:
+            try:
+                opening = conic.focal_elements()["opening"]
+            except Exception:
+                opening = None
+            if opening is not None and opening != expected:
+                raise ValueError(
+                    _t("条件解出的 p 为负，与所选开口方向相反：准线、焦点要与开口同侧"))
+        return
+    axis_a = sympy.simplify(conic.a)
+    axis_b = sympy.simplify(conic.b)
+    if axis_a == 0 or axis_b == 0:
+        raise ValueError(_t("半轴不能为 0，请检查 a、b"))
+    if type_name != "椭圆":
+        return
+    if axis_a == axis_b:
+        raise ValueError(_t("a = b 时曲线是圆，请改用「圆」的方程形式"))
+    long_axis, short_axis = (axis_a, axis_b) if variant == 0 else (axis_b, axis_a)
+    difference = sympy.simplify(long_axis - short_axis)
+    if difference.is_number and difference.is_negative:
+        raise ValueError(_t("椭圆的 a 是长半轴，需要 a ≥ b；长轴在 y 轴时请选「纵轴」形式"))
+
+
 def _tidy_expression(expression):
     """把模板解析出的数值项折叠：去掉 0 项、1 系数，并算出数值幂。"""
     if isinstance(expression, sympy.Eq):
@@ -3901,8 +3959,6 @@ class CommonEquationDialog(QDialog):
             next(iter(self._edits.values())).setFocus()
 
     def _field_label(self, name: str) -> str:
-        if name in ("a", "b") and self._current_type() in ("椭圆", "双曲线"):
-            return name + "²"
         return name
 
     def _on_index_changed(self, value: int) -> None:
@@ -4021,6 +4077,7 @@ class CommonEquationDialog(QDialog):
     def build_tree(self) -> Expr:
         expression = parse_sympy(self.build_text(), evaluate=False)
         if isinstance(expression, sympy.Eq):
+            _check_curve_equation(expression, self._current_type(), self._variant_index())
             try:
                 return from_sympy(_tidy_expression(expression), ordered=False)
             except ZeroDivisionError:
@@ -4058,6 +4115,8 @@ class CommonEquationDialog(QDialog):
             if not _solution_is_real(solution, left, right, protected):
                 rejected += 1
                 continue
+            _check_curve_equation(sympy.Eq(left, right), self._current_type(),
+                                  self._variant_index())
             if is_general_line:
                 left = _normalize_line(left)
             left = _order_terms(left)
@@ -4070,11 +4129,15 @@ class CommonEquationDialog(QDialog):
             trees.append(from_sympy(equation, ordered=False))
         if not trees:
             if rejected:
+                hints = {
+                    "椭圆": _t("椭圆需要 焦距 < 长轴长 且 0 < e < 1。"),
+                    "双曲线": _t("双曲线需要 焦距 > 实轴长 且 e > 1。"),
+                    "抛物线": _t("抛物线需要 p > 0，且准线、焦点与所选开口方向同侧。"),
+                    "圆": _t("圆需要半径大于 0。"),
+                }
                 raise ValueError(
-                    _t("这些条件在实数范围内无解：解出的半轴为虚数或为零。\n"
-                       "椭圆需要 焦距 < 长轴长 且 0 < e < 1；"
-                       "双曲线需要 焦距 > 实轴长 且 e > 1。")
-                )
+                    _t("这些条件在实数范围内无解：解出的参数为虚数、零或与图形不符。")
+                    + hints.get(self._current_type(), ""))
             raise ValueError(_t("条件没有产生新的方程"))
         return trees
 
