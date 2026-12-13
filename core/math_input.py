@@ -1,5 +1,4 @@
 import json
-import os
 from PySide6.QtWidgets import QDialog, QVBoxLayout, QDialogButtonBox, QMessageBox
 from PySide6.QtWebEngineWidgets import QWebEngineView
 from PySide6.QtCore import QUrl, QEventLoop, QTimer, QCoreApplication
@@ -51,15 +50,11 @@ class MathLiveDialog(QDialog):
             factor = 1.0
         if factor > 0 and factor != 1.0:
             self.webview.setZoomFactor(factor)
-        # 按当前语言加载公式编辑器页面（zh_CN / en_US）
-        try:
-            from core.settings import current_language
-            html_name = "math_input_en.html" if current_language() == "en_US" \
-                else "math_input.html"
-        except Exception:
-            html_name = "math_input.html"
-        html_path = os.path.join(os.path.dirname(__file__), html_name)
-        self.webview.setUrl(QUrl.fromLocalFile(html_path))
+        # 按当前语言加载公式编辑器页面（zh_CN / en_US）；页面与 MathLive 都在 assets/
+        from core.settings import current_language, assets_path
+        html_name = "math_input_en.html" if current_language() == "en_US" \
+            else "math_input.html"
+        self.webview.setUrl(QUrl.fromLocalFile(assets_path(html_name)))
         # 让 WebView 占据大部分空间，但保留按钮区域
         layout.addWidget(self.webview, stretch=1)
 

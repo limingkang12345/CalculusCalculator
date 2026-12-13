@@ -111,8 +111,28 @@ def candidates(expression, parameter, guards=(), interval=None):
     return entries
 
 
+def _diverges(expression, parameter, direction):
+    try:
+        limit = sympy.limit(sympy.sympify(expression), parameter, direction)
+    except Exception:
+        return False
+    return limit in (sympy.oo, -sympy.oo)
+
+
+def _unbounded(expression, parameter, interval, mode):
+    low = interval[0] if interval is not None else None
+    high = interval[1] if interval is not None else None
+    growing = low is None or low == -sympy.oo
+    shrinking = high is None or high == sympy.oo
+    if mode == "max" and shrinking and _diverges(expression, parameter, sympy.oo):
+        raise ExtremumError("该式在参数增大时无上界，没有最大值（可加约束限定范围）")
+    if mode == "min" and growing and _diverges(expression, parameter, -sympy.oo):
+        raise ExtremumError("该式在参数减小时无下界，没有最小值（可加约束限定范围）")
+
+
 def extremum(expression, parameter, guards=(), interval=None, mode="max"):
-    expression = resolve_abs(sympy.sympify(expression), parameter, interval, guards)
+    expression = sympy.sympify(resolve_abs(sympy.sympify(expression), parameter, interval, guards))
+    _unbounded(expression, parameter, interval, mode)
     entries = candidates(expression, parameter, guards, interval)
     if not entries:
         raise ExtremumError("没有找到满足条件的候选点")

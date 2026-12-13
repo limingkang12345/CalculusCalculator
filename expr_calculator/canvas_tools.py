@@ -150,6 +150,19 @@ class ActionDialog(QDialog):
                     self.widgets[field.key] = edit
                     form.addRow(_t(field.label), edit)
                     continue
+                if field.kind == "multi":
+                    widget = QListWidget(self)
+                    widget.setMaximumHeight(min(28 * max(len(field.choices), 1) + 12, 150))
+                    for choice in field.choices:
+                        entry = QListWidgetItem(choice)
+                        entry.setFlags(entry.flags() | Qt.ItemIsUserCheckable)
+                        entry.setCheckState(Qt.Checked if choice in (field.default or ())
+                                            else Qt.Unchecked)
+                        widget.addItem(entry)
+                    widget.itemChanged.connect(self._refresh)
+                    self.widgets[field.key] = widget
+                    form.addRow(_t(field.label), widget)
+                    continue
                 combo = QComboBox(self)
                 combo.addItems(field.choices)
                 if field.default in field.choices:
@@ -187,6 +200,10 @@ class ActionDialog(QDialog):
                 options[key] = widget.constraints()
             elif isinstance(widget, QComboBox):
                 options[key] = widget.currentText()
+            elif isinstance(widget, QListWidget):
+                options[key] = [widget.item(index).text()
+                                for index in range(widget.count())
+                                if widget.item(index).checkState() == Qt.Checked]
             else:
                 options[key] = widget.text()
         return options

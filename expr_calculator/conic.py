@@ -462,10 +462,21 @@ class Chord:
             return expression.lhs - expression.rhs
         return expression
 
+    def require_two_roots(self):
+        delta = sympy.simplify(self.delta)
+        if not delta.is_number:
+            return
+        if _is_zero(delta):
+            raise ConicError("直线与曲线相切：判别式为 0，两交点重合，不能套用韦达定理")
+        if delta.is_negative is True:
+            raise ConicError("直线与曲线没有两个实交点：判别式小于 0，不能套用韦达定理")
+
     def normal_form(self, expression):
+        self.require_two_roots()
         return self.constraint_set().normal_form(self._unwrap(self._map(expression)))
 
     def reduce(self, expression, difference=None):
+        self.require_two_roots()
         prepared = self._unwrap(self._map(expression))
         normal = self.constraint_set().normal_form(prepared)
         if normal.solved:
@@ -506,6 +517,7 @@ class Chord:
         return sympy.simplify(value.subs(difference ** 2, self.delta / self.A ** 2))
 
     def relation(self, expression):
+        self.require_two_roots()
         prepared = self._unwrap(self._map(expression))
         normal = self.constraint_set().normal_form(prepared)
         if normal.solved:

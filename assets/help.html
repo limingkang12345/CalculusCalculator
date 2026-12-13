@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
 <meta charset="UTF-8">
-<title>CalculusCalculator v2.2.0 帮助文档</title>
+<title>CalculusCalculator v2.3.0 帮助文档</title>
 <style>
 body { font-family: "Microsoft YaHei", "SimSun", sans-serif; font-size: 14px; line-height: 1.8; margin: 50px; }
 h1 { font-size: 22px; font-weight: bold; text-align: center; margin-bottom: 5px; }
@@ -21,7 +21,7 @@ code { background-color: #f0f0f0; padding: 1px 6px; border-radius: 3px; font-fam
 </head>
 <body>
 
-<h1>微积分计算器 v2.2.0 帮助文档</h1>
+<h1>微积分计算器 v2.3.0 帮助文档</h1>
 <p style="text-align:center; color:#666;">输入语法、功能用法与常见操作速查</p>
 
 <h2>〇、界面与菜单</h2>
@@ -33,6 +33,10 @@ code { background-color: #f0f0f0; padding: 1px 6px; border-radius: 3px; font-fam
 </table>
 
 <p>共 7 种标签页：<b>首页</b>、<b>功能集成</b>、<b>帮助</b>、<b>设置</b>、<b>缓存区</b>、<b>积木编辑器</b>、<b>解几计算器</b>。同类标签页可同时打开多个（标题自动编号），可关闭、可拖动排序。</p>
+
+<p><b>首页</b>是功能导览：上方是六个功能卡片（功能集成 / 解几计算器 / 几何绘图 / 积木编辑器 / 缓存区 / 帮助 · 设置），对照卡片打开对应标签页即可开始；卡片下方是当前版本的快捷提示与作者信息。首页本身不做计算，只负责说明入口。</p>
+
+<p><b>帮助页</b>左栏是按文档标题自动生成的目录：点击章节名可跳转，正文滚动时目录会高亮当前章节。目录随界面语言与明暗主题自动更新；文档里新增章节后，目录会自动出现，无需手工维护。</p>
 
 <p><b>功能集成页</b>是完成各类计算的主界面，自左向右分为三个区域，分割条可拖动：</p>
 <ol>
@@ -276,7 +280,7 @@ code { background-color: #f0f0f0; padding: 1px 6px; border-radius: 3px; font-fam
 </table>
 
 <h3>可视化公式输入</h3>
-<p>基于 MathLive（内置于 <code>math_input/</code>）的公式面板：点击输入框右侧键盘图标打开，通过工具栏选择结构（分式、根号、上下标、括号）、希腊字母、运算符与常用函数，点<b>确定</b>后自动转换为 SymPy 表达式填入输入框。</p>
+<p>基于 MathLive（内置于 <code>assets/mathlive/</code>）的公式面板：点击输入框右侧键盘图标打开，通过工具栏选择结构（分式、根号、上下标、括号）、希腊字母、运算符与常用函数，点<b>确定</b>后自动转换为 SymPy 表达式填入输入框。</p>
 
 <h2>九、设置与存档</h2>
 <p>通过"文件 → 设置"打开设置页：<b>界面语言</b>（中文 / English）、<b>界面主题</b>（浅色 / 深色）均即时生效并持久化，下次启动自动恢复；帮助页会随语言自动切换中 / 英文档。设置以 JSON 保存在 <code>AppData/Local/CalculusCalculator/CalculusCalculator/settings.json</code>。</p>
@@ -285,9 +289,14 @@ code { background-color: #f0f0f0; padding: 1px 6px; border-radius: 3px; font-fam
 <tr><th>类别</th><th>包含内容</th></tr>
 <tr><td>数据</td><td>函数列表、方程 / 不等式列表、向量列表、缓存区内容</td></tr>
 <tr><td>几何</td><td>平面几何对象、立体几何对象</td></tr>
+<tr><td>工程</td><td>积木编辑区工程、解几计算器工程（卡片、分组、存储区、解题记录与字号）</td></tr>
 <tr><td>界面</td><td>所有文本框文本、选择框选项、公式显示框内容、标签页序号 / 语言 / 主题等设置</td></tr>
 </table>
-<p>取消勾选的类别不写入存档；读档时存档中缺少该类别则保持当前状态。工程文件后缀为 <code>.cca</code>（JSON），双击即可打开并恢复现场。</p>
+<p>取消勾选的类别不写入存档；读档时存档中缺少该类别则保持当前状态。存档设置本身也写入 <code>settings.json</code>，下次启动沿用上次的勾选。标签页结构单独记录，即使取消勾选「所有文本框文本」，读档仍会还原打开过的标签页（内容为空）。
+
+<h3>保存与打开</h3>
+<p><b>保存为</b>（文件 → 保存为）弹出对话框二选一：<b>保存到软件数据目录</b>——只需填写存档名，文件落在 <code>…/CalculusCalculator/CalculusCalculator/archives/</code>；<b>保存到自定义位置</b>——和以往一样弹出文件对话框。写盘完成后提示「保存成功」及完整路径，失败时说明原因；同名存档会先确认是否覆盖。</p>
+<p><b>打开</b>（文件 → 打开）以列表展示软件数据目录中的存档，列出<b>存档名、保存时间、版本号与状态</b>（正常 / 旧版本 / 损坏），也可以「从文件选择…」打开任意位置的存档。打开前会询问是否先保存当前环境（保存 / 不保存 / 取消）；取消则保持当前现场不变。损坏的存档在列表中标为「损坏」且不允许打开，旧版本存档（未记录版本号）照常可以打开。工程文件后缀为 <code>.cca</code>（JSON），双击即可打开并恢复现场，旧版本的 .cca / .json 存档仍可直接读取。</p>
 
 <h2>十、积木编辑器与启动</h2>
 <p>通过"功能 → 编辑器"打开积木编辑器，拖拽拼接积木即可搭建<b>可视化计算流程</b>，无需写代码：</p>
@@ -305,6 +314,7 @@ code { background-color: #f0f0f0; padding: 1px 6px; border-radius: 3px; font-fam
 <h2>版本历史</h2>
 <table>
 <tr><th>版本</th><th>发布日期</th><th>核心更新</th></tr>
+<tr><td>v2.3.0</td><td>2026-12-13</td><td>首页重做为功能卡片导览（品牌区 + 六张功能卡片 + 上手提示）；帮助页新增按标题自动生成的目录侧栏，点击跳转、滚动反查，随语言与主题更新；解几计算器操作入口按「求量 / 造关系 / 造对象 / 判定」四类重做，新增「全部操作（Ctrl+K）」搜索总览，六个专用对话框合并为统一对话框（结果可预览、逐项勾选、缺对象自动补全）；结果卡给出「下一步」提示，超大公式自动关闭节点级交互；修复按条件创建时半轴与平方混用、超长表达式卡顿、切换语言并切换主题后画布配色不跟随、深色下页面残留白边、英文界面漏译、帮助页切换语言不刷新等问题</td></tr>
 <tr><td>v2.2.0</td><td>2026-11-21</td><td>新增"解几计算器"（表达式画布）：分层着色、节点级选中 / 拖拽 / 变形、换元、方程求解与联立（含韦达定理）、表达式组合、常用方程按条件反推、几何表达式、卡片折叠与属性区、整画布撤销；界面完成中英文双语支持</td></tr>
 <tr><td>v2.1.0</td><td>2026-10-10</td><td>18 个独立功能标签页全部整合进"功能集成"页；"积木模式"菜单移入"功能"菜单；启动优化（内核惰性初始化、轻量启动画面、跳过冗余刷新）</td></tr>
 <tr><td>v2.0.0</td><td>2026-08-14</td><td>新增积木化功能与启动界面；公式编辑器升级为 MathLive；帮助文档支持英文；积木化代码预览双模式</td></tr>
@@ -312,7 +322,7 @@ code { background-color: #f0f0f0; padding: 1px 6px; border-radius: 3px; font-fam
 
 <p>感谢您的使用！</p>
 <p class="right">LiMingkang</p>
-<p class="right">2026/11/21</p>
+<p class="right">2026/12/13</p>
 
 </body>
 </html>

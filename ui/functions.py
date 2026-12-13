@@ -18,7 +18,7 @@
 
 几何创建方式的规格表（PLANE_GEOMETRY / SOLID_GEOMETRY）每项为
 (创建方式名称, 参数行, 结果类别, 构造函数名)，参数顺序与
-functions/planes.py、functions/solids.py 中构造函数的形参顺序一致。
+core/geometry.py 中平面 / 立体构造函数的形参顺序一致。
 """
 
 from PySide6.QtWidgets import (QWidget, QMessageBox, QHeaderView, QTableWidgetItem,
@@ -31,7 +31,7 @@ from ui.ui_functions import Ui_functions
 from ui.huancun import open_cache
 from core.render import setGraphicsView, setGraphicsViewTheme
 from core.sympify import sympify
-from math_input.math_input import open_formula_dialog
+from core.math_input import open_formula_dialog
 from sympy import latex, Eq, Rel, Symbol
 
 
@@ -718,12 +718,12 @@ def need(value, label):
 
 
 def plane_module():
-    from functions import planes
+    from core import geometry as planes
     return planes
 
 
 def solid_module():
-    from functions import solids
+    from core import geometry as solids
     return solids
 
 
@@ -828,7 +828,7 @@ def line_points(line):
 def plane_op(key, args, fs):
     """执行平面几何运算：args 已按行角色解析为几何对象或表达式字符串。"""
 
-    from functions import planes
+    from core import geometry as planes
     from sympy import radsimp, simplify
 
     if key == "circle_center":
@@ -862,7 +862,7 @@ def plane_op(key, args, fs):
 def solid_op(key, args, fs):
     """执行立体几何运算：args 已按行角色解析为几何对象或表达式字符串。"""
 
-    from functions import solids
+    from core import geometry as solids
 
     if key == "are_coplanar":
         return solids.are_coplanar(args)
@@ -1491,9 +1491,9 @@ class Functions(QWidget, Ui_functions):
         """当前绘图模式对应的对象字典与绘制函数。"""
 
         if self.draw_mode.currentIndex() == 0:
-            from functions.paint2D import draw2d
+            from core.geometry import draw2d
             return self.main_window.pjs, draw2d
-        from functions.paint3D import draw3d
+        from core.geometry import draw3d
         return self.main_window.ljs, draw3d
 
     def draw_list_entries(self):
@@ -1598,7 +1598,7 @@ class Functions(QWidget, Ui_functions):
         # 2. 绘制为 matplotlib 图表并嵌入绘图区
         from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg as FigureCanvas
         from core.render import attach_plot_toolbar
-        from functions.paint2D import draw_functions
+        from core.geometry import draw_functions
         try:
             fig = draw_functions(entries, figsize=(6.0, 5.1), dpi=100,
                                  theme=getattr(self.main_window, 'theme', 'light'))
@@ -1665,17 +1665,17 @@ class Functions(QWidget, Ui_functions):
             elif self.calc_table.index == 0:
                 result, as_latex, output = self.compute_algebra(inputs)
             elif self.calc_table.index == 1:
-                from functions.derivative import derivative
+                from core.algebra import derivative
                 result = derivative(inputs[0], inputs[1], inputs[2], "", self.fs)
             elif self.calc_table.index == 2:
-                from functions.integral import integral
+                from core.algebra import integral
                 result = integral(inputs[0], inputs[1], self.fs)
             elif self.calc_table.index == 3:
-                from functions.solvers import solve_fangcheng
+                from core.algebra import solve_fangcheng
                 result = solve_fangcheng(Eq(sympify(inputs[0], self.fs), sympify(inputs[1], self.fs)),
                                          inputs[2], inputs[3], self.fs)
             elif self.calc_table.index == 4:
-                from functions.solvers import solve_budengshi
+                from core.algebra import solve_budengshi
                 result = solve_budengshi(Rel(sympify(inputs[0], self.fs), sympify(inputs[2], self.fs), inputs[1]),
                                          inputs[3], inputs[4], self.fs)
             else:
@@ -1773,7 +1773,7 @@ class Functions(QWidget, Ui_functions):
     def transform_algebra(self, inputs):
         """按所选变形方法变形代数式。"""
 
-        from functions.simplification import simplifies
+        from core.algebra import simplifies
         method = TRANSFORM_NAMES.index(inputs[0])
         zhuyuan = inputs[2] if len(inputs) > 2 else None
         huanyuan = inputs[3] if len(inputs) > 3 else None
@@ -1786,7 +1786,7 @@ class Functions(QWidget, Ui_functions):
         inputs 每两个元素是一组「条件类型 + 条件值」，与「解三角形」标签页一致。
         """
 
-        from functions.solvers import solve_sanjiaoxing
+        from core.algebra import solve_sanjiaoxing
 
         # 1. 解析三组条件
         angles, sides = {}, {}
@@ -1838,7 +1838,7 @@ class Functions(QWidget, Ui_functions):
         """求解方程组 / 不等式组（数量 + 求解变量 + 每项的左右式）。"""
 
         count = int_value(inputs[0])
-        from functions.solvers import solve_fangchengzu, solve_budengshizu
+        from core.algebra import solve_fangchengzu, solve_budengshizu
         try:
             if self.calc_table.index == 5:
                 equations = [Eq(sympify(inputs[2 + 2 * i], self.fs), sympify(inputs[3 + 2 * i], self.fs))

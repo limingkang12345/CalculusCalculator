@@ -7,6 +7,7 @@ import sympy
 from expr_calculator.conic import (
     Chord,
     Conic,
+    ConicError,
     Line,
     X1,
     X2,
@@ -14,7 +15,7 @@ from expr_calculator.conic import (
     Y2,
     fixed_points_from_relation,
 )
-from expr_calculator.system_solver import solve_roots, solve_vieta
+from expr_calculator.system_solver import solve_eliminated, solve_roots, solve_vieta
 from expr_calculator.conic_core import (
     derive,
     extremum as extremum_kernel,
@@ -162,6 +163,23 @@ def _guard_text(guards) -> list:
     return labels
 
 
+def _intersection_labels(chord) -> list:
+    delta = sympy.simplify(chord.delta)
+    if delta.is_number:
+        if delta.is_negative is True:
+            return ["Δ < 0（直线与曲线没有实交点）"]
+        if delta == 0:
+            return ["Δ = 0（直线与曲线相切）"]
+    return _guard_text(chord.guards())
+
+
+def _cleared(expression):
+    numerator, denominator = sympy.fraction(sympy.together(expression))
+    if denominator == 1:
+        return sympy.expand(expression)
+    return sympy.expand(numerator)
+
+
 def _numeric_equivalent(symbolic, numeric, tolerance=1e-6) -> bool:
     try:
         expected = complex(sympy.N(symbolic))
@@ -297,7 +315,10 @@ def _run_split_point(items, options):
 def _run_polar(items, options):
     conic = _conic(items[0])
     point = _point(items[1])
-    line = conic.polar(point)
+    expression = derive.polar_expression(conic, point)
+    if sympy.simplify(expression) == 0:
+        raise ActionError("该点是曲线的中心：极线退化成恒等式，没有对应的直线")
+    line = Line.from_expression(expression)
     on_curve = derive.is_on_conic(conic, point)
     checked = True
     if on_curve:
@@ -305,11 +326,15 @@ def _run_polar(items, options):
             checked = sympy.simplify(line.expression.subs({X: point[0], Y: point[1]})) == 0
         except Exception:
             checked = None
-    results = [Result(sympy.Eq(line.expression, 0, evaluate=False),
+    results = [Result(sympy.Eq(_cleared(line.expression), 0, evaluate=False),
                       "切线" if on_curve else "极线（切点弦）", check=checked)]
     if not on_curve:
         try:
-            for index, (px, py) in enumerate(conic.tangent_points(point), 1):
+            index = 0
+            for px, py in conic.tangent_points(point):
+                if px.is_real is False or py.is_real is False:
+                    continue
+                index += 1
                 passed = None
                 try:
                     passed = sympy.simplify(
@@ -328,6 +353,9 @@ def _run_midpoint(items, options):
     point = _point(items[1])
     line = conic.chord_with_midpoint(point)
     chord = Chord(conic, line)
+    delta = sympy.simplify(chord.delta)
+    if delta.is_number and (delta == 0 or delta.is_negative is True):
+        raise ActionError("该点不是曲线的内点：以它为中点的弦不存在（Δ ≤ 0）")
     guards = _guard_text(chord.guards())
     passed = None
     try:
@@ -336,7 +364,7 @@ def _run_midpoint(items, options):
         passed = None
     length = chord.length()
     return [
-        Result(sympy.Eq(line.expression, 0, evaluate=False), "中点弦所在直线",
+        Result(sympy.Eq(_cleared(line.expression), 0, evaluate=False), "中点弦所在直线",
                guards, passed),
         Result(length, "弦长 |AB|", guards, _check_length(chord, length)),
         Result(sympy.Tuple(*point), "中点 M", guards),
@@ -366,12 +394,19 @@ def _run_radius(items, options):
     return [Result(value, titles[index]) for index, value in enumerate(values)]
 
 
+def _require_intersection(chord):
+    delta = sympy.simplify(chord.delta)
+    if delta.is_number and delta.is_negative is True:
+        raise ActionError("直线与曲线没有实交点（Δ < 0），无法求弦长")
+
+
 def _run_chord(items, options):
     conic = _conic(items[0])
     line = _line(items[1])
     chord = Chord(conic, line)
+    _require_intersection(chord)
     name = str(chord.variable)
-    guards = _guard_text(chord.guards())
+    guards = _intersection_labels(chord)
     length = chord.length()
     return [
         Result(length, "弦长 |AB|", guards, _check_length(chord, length)),
@@ -386,7 +421,8 @@ def _run_area(items, options):
     line = _line(items[1])
     point = _point(items[2])
     chord = Chord(conic, line)
-    guards = _guard_text(chord.guards())
+    _require_intersection(chord)
+    guards = _intersection_labels(chord)
     length = chord.length()
     return [
         Result(chord.area(point), "S △PAB", guards),
@@ -451,26 +487,36 @@ def _run_extremum(items, options):
         except Exception:
             feasible = sympy.S.Reals
     interval = None
-    if isinstance(feasible, sympy.Interval):
-        interval = (feasible.inf, feasible.sup)
-    outcome = extremum_kernel(expression, parameter, guards, interval, mode)
+    low = getattr(feasible, "inf", None)
+    high = getattr(feasible, "sup", None)
+    if low is not None and high is not None:
+        interval = (low, high)
+    try:
+        outcome = extremum_kernel(expression, parameter, guards, interval, mode)
+    except Exception as exc:
+        raise ActionError(str(exc)) from exc
     label = "最小值" if mode == "min" else "最大值"
     results = [
         Result(outcome["value"], label),
         Result(sympy.Eq(parameter, outcome["at"][parameter], evaluate=False), "取等条件"),
     ]
-    if isinstance(feasible, sympy.Interval) and feasible.inf != -sympy.oo:
-        results.append(Result(sympy.Ge(parameter, feasible.inf) if not feasible.left_open
-                              else sympy.Gt(parameter, feasible.inf), "参数下界"))
-    if isinstance(feasible, sympy.Interval) and feasible.sup != sympy.oo:
-        results.append(Result(sympy.Le(parameter, feasible.sup) if not feasible.right_open
-                              else sympy.Lt(parameter, feasible.sup), "参数上界"))
+    if interval is not None:
+        if low != -sympy.oo:
+            relation = (sympy.Gt(parameter, low) if getattr(feasible, "left_open", False)
+                        else sympy.Ge(parameter, low))
+            results.append(Result(relation, "参数下界"))
+        if high != sympy.oo:
+            relation = (sympy.Lt(parameter, high) if getattr(feasible, "right_open", False)
+                        else sympy.Le(parameter, high))
+            results.append(Result(relation, "参数上界"))
     return results
 
 
 def _run_homogenize(items, options):
     conic = _conic(items[0])
     origin = _point(items[1])
+    if derive.is_on_conic(conic, origin):
+        raise ActionError("定点在曲线上：齐次化后常数项为 0，斜率关系会退化，请换一个不在曲线上的定点")
     first = sympy.Symbol("m")
     second = sympy.Symbol("n")
     shifted = transform.translate(conic.expression, origin)
@@ -498,6 +544,49 @@ def _range_fields(items):
     return fields
 
 
+def _interval_parts(result):
+    if isinstance(result, sympy.Interval):
+        return [result], [], []
+    if isinstance(result, sympy.Union):
+        parts, excluded, gaps = [], [], []
+        for item in result.args:
+            item_parts, item_excluded, item_gaps = _interval_parts(item)
+            parts.extend(item_parts)
+            excluded.extend(item_excluded)
+            gaps.extend(item_gaps)
+        ordered = sorted((part for part in parts if isinstance(part, sympy.Interval)),
+                         key=lambda part: part.inf)
+        for before, after in zip(ordered, ordered[1:]):
+            edge = before.sup
+            if edge == after.inf and edge.is_number and edge not in (sympy.oo, -sympy.oo):
+                edge = sympy.simplify(edge)
+                if edge not in gaps:
+                    gaps.append(edge)
+        return parts, excluded, gaps
+    if isinstance(result, sympy.Complement):
+        parts, excluded, gaps = _interval_parts(result.args[0])
+        removed = result.args[1]
+        if isinstance(removed, sympy.FiniteSet):
+            excluded.extend(sympy.simplify(value) for value in removed.args)
+        return parts, excluded, gaps
+    if isinstance(result, sympy.FiniteSet):
+        return [], [sympy.simplify(value) for value in result.args], []
+    return [], [], []
+
+
+def _bound_results(parameter, interval, results):
+    if interval.inf != -sympy.oo:
+        relation = (sympy.Gt(parameter, interval.inf)
+                    if getattr(interval, "left_open", False)
+                    else sympy.Ge(parameter, interval.inf))
+        results.append(Result(relation, "下界"))
+    if interval.sup != sympy.oo:
+        relation = (sympy.Lt(parameter, interval.sup)
+                    if getattr(interval, "right_open", False)
+                    else sympy.Le(parameter, interval.sup))
+        results.append(Result(relation, "上界"))
+
+
 def _run_range(items, options):
     conic = _conic(items[0])
     line = _line(items[1])
@@ -512,19 +601,32 @@ def _run_range(items, options):
             values[symbol] = sympy.sympify(text)
         except Exception as exc:
             raise ActionError("取值无法解析：{}".format(text)) from exc
-    result = chord.range_of(parameter, values)
-    if not isinstance(result, sympy.Interval):
-        raise ActionError("参数范围不是一个区间：{}".format(sympy.sstr(result)))
+    try:
+        result = chord.range_of(parameter, values)
+    except Exception as exc:
+        raise ActionError("参数范围求解失败：{}".format(exc)) from exc
+    parts, excluded, gaps = _interval_parts(result)
     results = []
-    if result.inf != -sympy.oo:
-        relation = (sympy.Gt(parameter, result.inf) if result.left_open
-                    else sympy.Ge(parameter, result.inf))
-        results.append(Result(relation, "下界"))
-    if result.sup != sympy.oo:
-        relation = (sympy.Lt(parameter, result.sup) if result.right_open
-                    else sympy.Le(parameter, result.sup))
-        results.append(Result(relation, "上界"))
+    for interval in parts:
+        if interval.inf == interval.sup:
+            results.append(Result(sympy.Eq(parameter, interval.inf, evaluate=False), "取值"))
+            continue
+        _bound_results(parameter, interval, results)
+    seen = set()
+    for point in excluded + gaps:
+        if point in seen:
+            continue
+        seen.add(point)
+        try:
+            contained = result.contains(point)
+        except Exception:
+            contained = sympy.false
+        if contained is not sympy.false and contained is not False:
+            continue
+        results.append(Result(sympy.Ne(parameter, point), "排除值"))
     if not results:
+        if result is sympy.S.EmptySet:
+            raise ActionError("不存在让直线与曲线有两个交点的参数取值")
         raise ActionError("参数在全体实数上都成立，没有可写的范围")
     return results
 
@@ -684,12 +786,21 @@ def _run_vieta(items, options):
     expression = target.tree.to_sympy()
     if not (expression.free_symbols & {X1, Y1, X2, Y2}):
         raise ActionError("目标卡片不含 x₁、y₁、x₂、y₂")
-    if isinstance(expression, sympy.Eq):
-        numerator, _denominator = chord.relation(expression.lhs - expression.rhs)
-        result = sympy.Eq(numerator, 0, evaluate=False)
-    else:
-        result = chord.reduce(expression)
-    return [Result(result, "韦达代入")]
+    guards = _intersection_labels(chord)
+    try:
+        if isinstance(expression, sympy.Eq):
+            numerator, _denominator = chord.relation(expression.lhs - expression.rhs)
+            if numerator.is_number:
+                if sympy.simplify(numerator) == 0:
+                    raise ActionError("该条件在联立结果下恒成立，推不出参数关系")
+                raise ActionError("该条件与联立结果矛盾：左边在联立下恒为 {}".format(
+                    sympy.nsimplify(sympy.simplify(numerator))))
+            result = sympy.Eq(numerator, 0, evaluate=False)
+        else:
+            result = chord.reduce(expression)
+    except ConicError as exc:
+        raise ActionError(str(exc)) from exc
+    return [Result(result, "韦达代入", guards)]
 
 
 def _vieta_fields(items):
@@ -748,6 +859,36 @@ def _run_fixed_point(items, options):
     return results
 
 
+def _default_solve_names(symbols):
+    if len(symbols) <= 2:
+        return list(symbols)
+    preferred = [name for name in ("x", "y") if name in symbols]
+    return preferred if len(preferred) == 2 else list(symbols)[:2]
+
+
+def _line_intersection(equations, names):
+    if sorted(names) != ["x", "y"]:
+        return None
+    linear = []
+    for equation in equations:
+        expression = (equation.lhs - equation.rhs if isinstance(equation, sympy.Eq)
+                      else equation)
+        try:
+            polynomial = sympy.Poly(sympy.expand(expression), X, Y)
+        except sympy.PolynomialError:
+            return None
+        if polynomial.total_degree() != 1:
+            return None
+        linear.append(expression)
+    try:
+        solutions = sympy.solve(linear, [X, Y], dict=True)
+    except Exception:
+        return None
+    if len(solutions) != 1 or X not in solutions[0] or Y not in solutions[0]:
+        return None
+    return (sympy.simplify(solutions[0][X]), sympy.simplify(solutions[0][Y]))
+
+
 def _system_fields(items):
     names = sorted({symbol.name
                     for item in items[:2]
@@ -756,15 +897,18 @@ def _system_fields(items):
     if not names:
         return [Field("mode", "方式", "combo", modes, modes[0])]
     choices = names + ["全部"]
-    default = "全部" if len(names) > 1 else names[0]
+    default = _default_solve_names(names)
     return [Field("mode", "方式", "combo", modes, modes[0]),
-            Field("variable", "变量", "combo", choices, default)]
+            Field("variables", "求解变量（可多选）", "multi", choices, default)]
 
 
 def _run_system(items, options):
     equations = [item.tree.to_sympy() for item in items[:2]]
     mode = str(options.get("mode") or "直接求解")
-    name = str(options.get("variable") or "").strip()
+    selected = options.get("variables")
+    if isinstance(selected, str):
+        selected = [selected]
+    names = [str(name).strip() for name in (selected or []) if str(name).strip()]
     symbols = sorted({symbol.name
                       for equation in equations
                       for symbol in sympy.sympify(equation).free_symbols},
@@ -772,13 +916,32 @@ def _run_system(items, options):
     if not symbols:
         raise ActionError("方程里没有可求解的变量")
     if mode.startswith("应用韦达"):
-        if name in ("", "全部"):
+        name = names[0] if len(names) == 1 else ""
+        if not name or name == "全部" or name not in symbols:
             raise ActionError("应用韦达定理需要指定一个主变量")
         rows = solve_vieta(equations, name)
+        return [Result(expression, title) for expression, title in rows]
+    if not names or "全部" in names:
+        names = _default_solve_names(symbols)
     else:
-        names = symbols if name in ("", "全部") else [name]
+        names = [name for name in names if name in symbols]
+    if not names:
+        raise ActionError("请选择要求解的变量")
+    results = []
+    if len(names) == 2:
+        point = _line_intersection(equations, sorted(names))
+        if point is not None:
+            results.append(Result(sympy.Tuple(*point), "交点"))
+    try:
         rows = solve_roots(equations, names)
-    return [Result(expression, title) for expression, title in rows]
+    except Exception as exc:
+        rows = None
+        if len(names) == 1 and len(equations) >= 2:
+            rows = solve_eliminated(equations, names[0])
+        if not rows:
+            raise ActionError(str(exc)) from exc
+    results.extend(Result(expression, title) for expression, title in rows)
+    return results
 
 
 

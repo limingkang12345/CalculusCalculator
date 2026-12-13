@@ -19,7 +19,14 @@ _current = "zh_CN"
 _theme = None
 
 # 应用版本号（单源）。首次运行时也会写入设置文件，便于检查更新与排查问题。
-APP_VERSION = "2.2.0"
+APP_VERSION = "2.3.0"
+
+# 存档过滤项：顺序必须与 ui/shezhi.ui 中 shezhi_cundang 列表一致，
+# 设置页按序号读取勾选状态，存档按同一套键决定写入哪些数据。
+SAVE_FILTER_KEYS = (
+    "fs", "eqs", "rels", "vs", "cache", "pjs", "ljs",
+    "blockly", "expr", "texts", "combos", "views", "save_settings",
+)
 
 
 def _qm_dir():
@@ -183,6 +190,151 @@ def save_theme(theme):
     data = _read_settings()
     data["theme"] = _theme
     _write_settings(data)
+
+
+def default_save_filters():
+    """存档过滤设置的默认值：全部勾选（与设置页列表顺序一致）。"""
+    return {key: True for key in SAVE_FILTER_KEYS}
+
+
+def load_save_filters():
+    """读取存档过滤设置；文件缺失、损坏或键缺失时按默认（勾选）补齐。"""
+    saved = _read_settings().get("save_filters")
+    filters = default_save_filters()
+    if isinstance(saved, dict):
+        for key in SAVE_FILTER_KEYS:
+            if isinstance(saved.get(key), bool):
+                filters[key] = saved[key]
+    return filters
+
+
+def save_save_filters(filters):
+    """将存档过滤设置写入持久化文件（合并历史设置，避免覆盖语言等其它项）。"""
+    data = _read_settings()
+    merged = load_save_filters()
+    if isinstance(filters, dict):
+        for key in SAVE_FILTER_KEYS:
+            if isinstance(filters.get(key), bool):
+                merged[key] = filters[key]
+    data["save_filters"] = merged
+    _write_settings(data)
+
+
+def data_dir():
+    """软件数据目录：设置文件所在目录，内部存档也放在它下面。"""
+    return os.path.dirname(_settings_path())
+
+
+def assets_dir():
+    """定位打包资源目录（帮助文档、MathJax、MathLive 与公式输入页）。
+
+    开发环境为项目根下的 assets/；冻结后优先找可执行文件同级的 assets/，
+    再找 cx_Freeze 放置资源的 lib/assets/。都找不到时返回开发环境的候选路径。
+    """
+    here = os.path.dirname(os.path.abspath(__file__))        # .../core 或 lib/core
+    candidates = [os.path.join(os.path.dirname(here), "assets")]
+    try:
+        exe_dir = os.path.dirname(os.path.abspath(sys.executable))
+        candidates.append(os.path.join(exe_dir, "assets"))
+        candidates.append(os.path.join(exe_dir, "lib", "assets"))
+    except Exception:
+        pass
+    for path in candidates:
+        if os.path.isdir(path):
+            return path
+    return candidates[0]
+
+
+def assets_path(*parts):
+    """拼出资源目录内的完整路径（不检查是否存在）。"""
+    return os.path.join(assets_dir(), *parts)
+
+
+ARCHIVE_SUBDIR = "archives"
+ARCHIVE_BAD_CHARS = '\\/:*?"<>|'
+ARCHIVE_NAME_LIMIT = 60
+ARCHIVE_SUFFIXES = (".cca", ".json")
+
+
+def archive_dir():
+    """数据目录下的存档目录，不存在时创建；创建失败时返回计算出的路径。"""
+    path = os.path.join(data_dir(), ARCHIVE_SUBDIR)
+    try:
+        os.makedirs(path, exist_ok=True)
+    except Exception:
+        pass
+    return path
+
+
+def validate_archive_name(name):
+    """校验存档名，返回 (是否合法, 原因代码)。原因：empty / long / chars。"""
+    stem = (name or "").strip()
+    if not stem:
+        return False, "empty"
+    if len(stem) > ARCHIVE_NAME_LIMIT:
+        return False, "long"
+    if stem in (".", ".."):
+        return False, "chars"
+    for ch in stem:
+        if ch in ARCHIVE_BAD_CHARS or ord(ch) < 32:
+            return False, "chars"
+    return True, ""
+
+
+def archive_path(name):
+    """由存档名生成存档目录内的完整路径；名称为空时返回 None。
+
+    名称已带 .cca / .json 后缀时原样使用，否则补 .cca。
+    """
+    stem = (name or "").strip()
+    if not stem:
+        return None
+    if not stem.lower().endswith(ARCHIVE_SUFFIXES):
+        stem += ".cca"
+    return os.path.join(archive_dir(), stem)
+
+
+def list_archives():
+    """列出存档目录中的存档，按修改时间倒序。
+
+    每项包含 name / file / path / version / saved_at / mtime / broken：
+    - 保存时间优先取存档内记录的 saved_at，缺失时回退到文件修改时间；
+    - 旧版本存档没有 version / saved_at 字段，按缺省处理，不算损坏；
+    - 无法解析为 JSON 对象的存档标记 broken，供列表显示"损坏"。
+    """
+    items = []
+    directory = archive_dir()
+    try:
+        entries = sorted(os.listdir(directory))
+    except Exception:
+        return items
+    for entry in entries:
+        if not entry.lower().endswith(ARCHIVE_SUFFIXES):
+            continue
+        path = os.path.join(directory, entry)
+        if not os.path.isfile(path):
+            continue
+        info = {"name": os.path.splitext(entry)[0], "file": entry, "path": path,
+                "version": None, "saved_at": None, "mtime": 0.0, "broken": False}
+        try:
+            info["mtime"] = os.path.getmtime(path)
+        except Exception:
+            info["mtime"] = 0.0
+        try:
+            with open(path, encoding="utf-8-sig") as handle:
+                content = json.load(handle)
+            if not isinstance(content, dict):
+                info["broken"] = True
+            else:
+                version = content.get("version")
+                info["version"] = str(version) if version else None
+                saved_at = content.get("saved_at")
+                info["saved_at"] = str(saved_at) if saved_at else None
+        except Exception:
+            info["broken"] = True
+        items.append(info)
+    items.sort(key=lambda item: item["mtime"], reverse=True)
+    return items
 
 
 def load_initialized():

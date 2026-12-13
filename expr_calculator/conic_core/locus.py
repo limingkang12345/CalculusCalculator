@@ -102,7 +102,16 @@ def eliminate(curve_x, curve_y, parameter, variables=(X, Y), constraints=()):
     parameters = _as_parameters(parameter)
     first = sympy.expand(sympy.sympify(curve_x) - x)
     second = sympy.expand(sympy.sympify(curve_y) - y)
-    equations = [first, second] + [sympy.sympify(item) for item in constraints]
+    extra = []
+    for item in constraints:
+        relation = sympy.sympify(item)
+        if isinstance(relation, sympy.Eq):
+            extra.append(sympy.expand(relation.lhs - relation.rhs))
+        elif isinstance(relation, sympy.core.relational.Relational):
+            continue
+        else:
+            extra.append(sympy.expand(relation))
+    equations = [first, second] + extra
 
     trig_table, trig_relations = _trig_table(equations)
     if trig_table:

@@ -69,8 +69,9 @@ def _quadratic_candidates(expressions, variable):
         return False
 
     if len(expressions) >= 2:
-        collect_resultants([symbol for symbol in expressions[0].free_symbols
-                            if symbol != variable])
+        shared = expressions[0].free_symbols & expressions[1].free_symbols
+        collect_resultants(sorted((symbol for symbol in shared if symbol != variable),
+                                  key=str))
     for expression in expressions:
         collect(expression, "equation")
     return found, diagnostics
@@ -119,6 +120,39 @@ def solve_roots(equations, names):
     if not results:
         raise SystemError("求解结果中没有可生成卡片的变量赋值")
     return results
+
+
+def solve_eliminated(equations, main_name):
+    """联立消元：把其余变量逐个消去后解出主变量，返回 [(表达式, 标题)]。"""
+    equations = _normalize(equations)
+    variable = sympy.Symbol(main_name)
+    expressions = [_polynomial(item) for item in equations]
+    free = sorted({symbol for expression in expressions
+                   for symbol in expression.free_symbols if symbol != variable},
+                  key=lambda symbol: (0 if symbol.name in ("x", "y") else 1, str(symbol)))
+    for first in range(len(expressions)):
+        for second in range(first + 1, len(expressions)):
+            for other in free:
+                try:
+                    resultant = sympy.simplify(sympy.resultant(
+                        expressions[first], expressions[second], other))
+                except Exception:
+                    continue
+                if not resultant:
+                    continue
+                try:
+                    roots = sympy.solve(sympy.Eq(resultant, 0), variable)
+                except Exception:
+                    continue
+                rows = []
+                for root in roots:
+                    if not root.free_symbols <= {main_name}:
+                        root = sympy.simplify(root)
+                    rows.append((sympy.Eq(variable, sympy.simplify(root), evaluate=False),
+                                 "解 {}（消去 {}）".format(main_name, other)))
+                if rows:
+                    return rows
+    return []
 
 
 def solve_vieta(equations, main_name, other_names=()):

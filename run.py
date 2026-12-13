@@ -244,7 +244,7 @@ def main():
     if file_arg is not None:
         boot_step(splash, QCoreApplication.translate("Boot", "正在加载启动存档…"))
         with prof.stage("加载启动存档"):
-            from functions.saves import load_from_path
+            from core.saves import load_from_path
             try:
                 load_from_path(mainWindow, file_arg)
             except Exception as exc:

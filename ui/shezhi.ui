@@ -149,6 +149,14 @@
         </item>
         <item>
          <property name="text">
+          <string>解几计算器工程</string>
+         </property>
+         <property name="checkState">
+          <enum>Checked</enum>
+         </property>
+        </item>
+        <item>
+         <property name="text">
           <string>所有文本框文本</string>
          </property>
          <property name="checkState">

@@ -26,7 +26,23 @@
    <property name="bottomMargin">
     <number>0</number>
    </property>
+   <property name="horizontalSpacing">
+    <number>0</number>
+   </property>
+   <property name="verticalSpacing">
+    <number>0</number>
+   </property>
    <item row="0" column="0">
+    <widget class="QLabel" name="nav_title">
+     <property name="text">
+      <string>目录</string>
+     </property>
+     <property name="margin">
+      <number>14</number>
+     </property>
+    </widget>
+   </item>
+   <item row="0" column="1" rowspan="2">
     <widget class="QTextBrowser" name="textBrowser">
      <property name="html">
       <string notr="true">&lt;!DOCTYPE HTML PUBLIC &quot;-//W3C//DTD HTML 4.0//EN&quot; &quot;http://www.w3.org/TR/REC-html40/strict.dtd&quot;&gt;
@@ -45,7 +61,33 @@ li.checked::marker { content: &quot;\2612&quot;; }
      </property>
     </widget>
    </item>
+   <item row="1" column="0">
+    <widget class="QListWidget" name="nav_list">
+     <property name="minimumSize">
+      <size>
+       <width>220</width>
+       <height>0</height>
+      </size>
+     </property>
+     <property name="maximumSize">
+      <size>
+       <width>220</width>
+       <height>16777215</height>
+      </size>
+     </property>
+     <property name="frameShape">
+      <enum>QFrame::Shape::NoFrame</enum>
+     </property>
+     <property name="horizontalScrollBarPolicy">
+      <enum>Qt::ScrollBarPolicy::ScrollBarAlwaysOff</enum>
+     </property>
+     <property name="wordWrap">
+      <bool>true</bool>
+     </property>
+    </widget>
+   </item>
   </layout>
  </widget>
+ <resources/>
  <connections/>
 </ui>
