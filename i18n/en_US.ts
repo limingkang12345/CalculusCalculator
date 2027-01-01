@@ -1627,6 +1627,188 @@
             <source>预览：</source>
             <translation>Preview:</translation>
         </message>
+        <message>
+            <location filename="../ui/functions.py" />
+            <source>请填写：</source>
+            <translation>Please fill in: </translation>
+        </message>
+        <message>
+            <location filename="../ui/functions.py" />
+            <source>已保存：</source>
+            <translation>Saved: </translation>
+        </message>
+        <message>
+            <location filename="../ui/functions.py" />
+            <source>已删除：</source>
+            <translation>Deleted: </translation>
+        </message>
+        <message>
+            <location filename="../ui/functions.py" />
+            <source>更新定义</source>
+            <translation>Update definition</translation>
+        </message>
+        <message>
+            <location filename="../ui/functions.py" />
+            <source>（尚未定义{}）</source>
+            <translation>({} not defined yet)</translation>
+        </message>
+        <message>
+            <location filename="../ui/functions.py" />
+            <source>复制为新对象</source>
+            <translation>Duplicate as new object</translation>
+        </message>
+        <message>
+            <location filename="../ui/functions.py" />
+            <source>加入计算区</source>
+            <translation>Add to compute area</translation>
+        </message>
+        <message>
+            <location filename="../ui/functions.py" />
+            <source>绘此对象</source>
+            <translation>Plot this object</translation>
+        </message>
+        <message>
+            <location filename="../ui/functions.py" />
+            <source>x范围</source>
+            <translation>x range</translation>
+        </message>
+        <message>
+            <location filename="../ui/functions.py" />
+            <source>y范围</source>
+            <translation>y range</translation>
+        </message>
+        <message>
+            <location filename="../ui/functions.py" />
+            <source>临时表达式</source>
+            <translation>Temporary expression</translation>
+        </message>
+        <message>
+            <location filename="../ui/functions.py" />
+            <source>临时表达式无效：</source>
+            <translation>Invalid temporary expression: </translation>
+        </message>
+        <message>
+            <location filename="../ui/functions.py" />
+            <source>保存图片失败：</source>
+            <translation>Failed to save image: </translation>
+        </message>
+        <message>
+            <location filename="../ui/functions.py" />
+            <source>全选</source>
+            <translation>Select all</translation>
+        </message>
+        <message>
+            <location filename="../ui/functions.py" />
+            <source>反选</source>
+            <translation>Invert selection</translation>
+        </message>
+        <message>
+            <location filename="../ui/functions.py" />
+            <source>另存为图片</source>
+            <translation>Save as image</translation>
+        </message>
+        <message>
+            <location filename="../ui/functions.py" />
+            <source>图片已保存：</source>
+            <translation>Image saved: </translation>
+        </message>
+        <message>
+            <location filename="../ui/functions.py" />
+            <source>坐标范围下限必须小于上限</source>
+            <translation>The lower bound must be less than the upper bound</translation>
+        </message>
+        <message>
+            <location filename="../ui/functions.py" />
+            <source>坐标范围格式应为：下限, 上限</source>
+            <translation>Range format should be: lower, upper</translation>
+        </message>
+        <message>
+            <location filename="../ui/functions.py" />
+            <source>复制 LaTeX</source>
+            <translation>Copy LaTeX</translation>
+        </message>
+        <message>
+            <location filename="../ui/functions.py" />
+            <source>复制文本</source>
+            <translation>Copy text</translation>
+        </message>
+        <message>
+            <location filename="../ui/functions.py" />
+            <source>存为函数</source>
+            <translation>Save as function</translation>
+        </message>
+        <message>
+            <location filename="../ui/functions.py" />
+            <source>尚未绘制图像</source>
+            <translation>Nothing has been plotted yet</translation>
+        </message>
+        <message>
+            <location filename="../ui/functions.py" />
+            <source>已回填为输入</source>
+            <translation>Filled back into the input</translation>
+        </message>
+        <message>
+            <location filename="../ui/functions.py" />
+            <source>已复制</source>
+            <translation>Copied</translation>
+        </message>
+        <message>
+            <location filename="../ui/functions.py" />
+            <source>已存入缓存区</source>
+            <translation>Stored in the cache</translation>
+        </message>
+        <message>
+            <location filename="../ui/functions.py" />
+            <source>已送入定义区</source>
+            <translation>Sent to the Define area</translation>
+        </message>
+        <message>
+            <location filename="../ui/functions.py" />
+            <source>搜索对象</source>
+            <translation>Search objects</translation>
+        </message>
+        <message>
+            <location filename="../ui/functions.py" />
+            <source>无法计算范围端点：</source>
+            <translation>Cannot evaluate the range bound: </translation>
+        </message>
+        <message>
+            <location filename="../ui/functions.py" />
+            <source>最近结果：</source>
+            <translation>Recent results: </translation>
+        </message>
+        <message>
+            <location filename="../ui/functions.py" />
+            <source>没有可绘制的对象</source>
+            <translation>Nothing to plot</translation>
+        </message>
+        <message>
+            <location filename="../ui/functions.py" />
+            <source>该结果不是表达式，无法回填</source>
+            <translation>This result is not an expression and cannot be filled back</translation>
+        </message>
+        <message>
+            <location filename="../ui/functions.py" />
+            <source>该结果包含多个分量，请右键选择分量</source>
+            <translation>This result has several components; right-click to choose one</translation>
+        </message>
+        <message>
+            <location filename="../ui/functions.py" />
+            <source>输入表达式参与绘图，如 sin(x)</source>
+            <translation>Enter an expression to plot, e.g. sin(x)</translation>
+        </message>
+        <message>
+            <location filename="../ui/functions.py" />
+            <source>送入定义区</source>
+            <translation>Send to the Define area</translation>
+        </message>
+        <message>
+            <location filename="../ui/functions.py" />
+            <source>（暂无最近结果）</source>
+            <translation>(No recent results)</translation>
+        </message>
+
+
     </context>
     <context>
         <name>expr_calculator</name>
@@ -2415,14 +2597,6 @@
             <translation>k is the slope and m is the y-intercept</translation>
         </message>
         <message>
-            <source>标准方程 x²/a²+y²/b²=1</source>
-            <translation>Standard form x²/a²+y²/b²=1</translation>
-        </message>
-        <message>
-            <source>a 为长半轴，b 为短半轴</source>
-            <translation>a is the semi-major axis and b is the semi-minor axis</translation>
-        </message>
-        <message>
             <source>横轴 x²/a²−y²/b²=1</source>
             <translation>Transverse axis x²/a²−y²/b²=1</translation>
         </message>
@@ -2621,10 +2795,6 @@
         <message>
             <source>换元式只能包含一个变量，例如 x+1。</source>
             <translation>The substitution expression may contain only one variable, e.g. x+1.</translation>
-        </message>
-        <message>
-            <source>页面加载失败，请检查 ../mathjax/es5/tex-svg.js 是否存在。</source>
-            <translation>The page failed to load; check whether ../mathjax/es5/tex-svg.js exists.</translation>
         </message>
         <message>
             <source>已选中：&lt;b&gt;{type}&lt;/b&gt; · 第 {depth} 层&lt;br&gt;{text}</source>
@@ -3119,6 +3289,10 @@
             <translation>Expand group</translation>
         </message>
         <message>
+            <source>步骤组 {group} · {count} 张</source>
+            <translation>Step group {group} · {count} card(s)</translation>
+        </message>
+        <message>
             <source>工具箱</source>
             <translation>Toolbox</translation>
         </message>
@@ -3311,10 +3485,6 @@
             <translation>Rewrite expression</translation>
         </message>
         <message>
-            <source>整理画布（折叠中间步骤）</source>
-            <translation>Tidy canvas (collapse intermediate steps)</translation>
-        </message>
-        <message>
             <source>新建对象</source>
             <translation>New object</translation>
         </message>
@@ -3431,8 +3601,8 @@
             <translation>Point &amp; line</translation>
         </message>
         <message>
-            <source>点击右下角「＋」添加对象；拖动卡片左上角红圈可移动。</source>
-            <translation>Use “+” at the lower right to add an object; drag the red circle at a card's upper left to move it.</translation>
+            <source>点击右下角「＋」添加对象；卡片自动排布，拖动卡片可组合或收纳。</source>
+            <translation>Use “+” at the lower right to add an object; cards are laid out automatically and can be dragged to combine or store.</translation>
         </message>
         <message>
             <source>点击表达式加入右侧计算区</source>
@@ -3659,11 +3829,6 @@ Only finitely many roots can be added as cards.</translation>
             <translation>Still needed: {items}</translation>
         </message>
         <message>
-            <source>这些条件在实数范围内无解：解出的半轴为虚数或为零。\n</source>
-            <translation>These conditions have no real solution: the semi-axes come out imaginary or zero.
-</translation>
-        </message>
-        <message>
             <source>这张卡不属于多卡步骤</source>
             <translation>This card is not part of a multi-card step</translation>
         </message>
@@ -3768,10 +3933,176 @@ Storage is untouched and this can be undone.</translation>
 Only finitely many roots can be added as cards.</translation>
         </message>
         <message>
-            <source>这些条件在实数范围内无解：解出的半轴为虚数或为零。
-椭圆需要 焦距 &lt; 长轴长 且 0 &lt; e &lt; 1；双曲线需要 焦距 &gt; 实轴长 且 e &gt; 1。</source>
-            <translation>These conditions have no real solution: the resulting semi-axis is imaginary or zero.
-An ellipse needs focal length &lt; major axis and 0 &lt; e &lt; 1; a hyperbola needs focal length &gt; real axis and e &gt; 1.</translation>
+            <source>布局：自动排布</source>
+            <translation>Layout: Auto arrange</translation>
+        </message>
+        <message>
+            <source>布局：自由定位</source>
+            <translation>Layout: Free placement</translation>
+        </message>
+        <message>
+            <source>点击切换自动排布 / 自由定位</source>
+            <translation>Click to switch between auto layout and free placement</translation>
+        </message>
+        <message>
+            <source>折叠中间步骤</source>
+            <translation>Fold intermediate steps</translation>
+        </message>
+        <message>
+            <source>自动排布</source>
+            <translation>Auto arrange</translation>
+        </message>
+        <message>
+            <source>已切换到自动排布</source>
+            <translation>Switched to auto layout</translation>
+        </message>
+        <message>
+            <source>已切换到自由定位</source>
+            <translation>Switched to free placement</translation>
+        </message>
+        <message>
+            <source>已自动排布</source>
+            <translation>Auto-arranged</translation>
+        </message>
+        <message>
+            <source>已固定位置</source>
+            <translation>Position pinned</translation>
+        </message>
+        <message>
+            <source>已取消固定</source>
+            <translation>Unpinned</translation>
+        </message>
+        <message>
+            <source>已加入步骤组 {group}</source>
+            <translation>Joined step group {group}</translation>
+        </message>
+        <message>
+            <source>已移出步骤组</source>
+            <translation>Removed from step group</translation>
+        </message>
+        <message>
+            <source>固定位置</source>
+            <translation>Pin position</translation>
+        </message>
+        <message>
+            <source>取消固定</source>
+            <translation>Unpin</translation>
+        </message>
+        <message>
+            <source>固定</source>
+            <translation>Pinned</translation>
+        </message>
+        <message>
+            <source>加入步骤组</source>
+            <translation>Add to step group</translation>
+        </message>
+        <message>
+            <source>加入步骤组 {group}</source>
+            <translation>Add to step group {group}</translation>
+        </message>
+        <message>
+            <source>移出分组</source>
+            <translation>Remove from group</translation>
+        </message>
+        <message>
+            <source>点击聚焦本组推导链，再次点击取消</source>
+            <translation>Click to focus this group's derivation chain; click again to cancel</translation>
+        </message>
+        <message>
+            <source>A、B 不能同时为 0，否则不是直线</source>
+            <translation>A and B cannot both be 0; otherwise it is not a line</translation>
+        </message>
+        <message>
+            <source>a = b 时曲线是圆，请改用「圆」的方程形式</source>
+            <translation>When a = b the curve is a circle; use the Circle equation form instead</translation>
+        </message>
+        <message>
+            <source>a 为长半轴，b 为短半轴，焦点在 x 轴上</source>
+            <translation>a is the major semi-axis, b the minor semi-axis, foci on the x-axis</translation>
+        </message>
+        <message>
+            <source>a 为长半轴，b 为短半轴，焦点在 y 轴上</source>
+            <translation>a is the major semi-axis, b the minor semi-axis, foci on the y-axis</translation>
+        </message>
+        <message>
+            <source>p 不能为 0，否则曲线退化成一条直线</source>
+            <translation>p cannot be 0; otherwise the curve degenerates into a line</translation>
+        </message>
+        <message>
+            <source>从存储区删除</source>
+            <translation>Remove from storage</translation>
+        </message>
+        <message>
+            <source>半径必须大于 0</source>
+            <translation>Radius must be greater than 0</translation>
+        </message>
+        <message>
+            <source>半轴不能为 0，请检查 a、b</source>
+            <translation>Semi-axes cannot be 0; check a and b</translation>
+        </message>
+        <message>
+            <source>参数取值使分母为 0，请检查 a、b、r、p 等参数</source>
+            <translation>These parameter values make a denominator 0; check a, b, r, p, etc.</translation>
+        </message>
+        <message>
+            <source>双曲线需要 焦距 &gt; 实轴长 且 e &gt; 1。</source>
+            <translation>A hyperbola requires focal distance &gt; transverse axis length and e &gt; 1.</translation>
+        </message>
+        <message>
+            <source>圆需要半径大于 0。</source>
+            <translation>A circle requires a radius greater than 0.</translation>
+        </message>
+        <message>
+            <source>已从存储区删除</source>
+            <translation>Removed from storage</translation>
+        </message>
+        <message>
+            <source>抛物线需要 p &gt; 0，且准线、焦点与所选开口方向同侧。</source>
+            <translation>A parabola requires p &gt; 0, with the directrix and focus on the same side as the chosen opening.</translation>
+        </message>
+        <message>
+            <source>条件解出的 p 为负，与所选开口方向相反：准线、焦点要与开口同侧</source>
+            <translation>The solved p is negative, opposite to the chosen opening: the directrix and focus must be on the same side as the opening</translation>
+        </message>
+        <message>
+            <source>椭圆的 a 是长半轴，需要 a ≥ b；长轴在 y 轴时请选「纵轴」形式</source>
+            <translation>For an ellipse a is the major semi-axis, so a ≥ b is required; choose the vertical form when the major axis is on the y-axis</translation>
+        </message>
+        <message>
+            <source>椭圆需要 焦距 &lt; 长轴长 且 0 &lt; e &lt; 1。</source>
+            <translation>An ellipse requires focal distance &lt; major axis length and 0 &lt; e &lt; 1.</translation>
+        </message>
+        <message>
+            <source>横轴 x²/a²+y²/b²=1</source>
+            <translation>Horizontal axis x²/a²+y²/b²=1</translation>
+        </message>
+        <message>
+            <source>求解变量（可多选）</source>
+            <translation>Variables to solve for (multi-select)</translation>
+        </message>
+        <message>
+            <source>生成的方程不是二次曲线：</source>
+            <translation>The resulting equation is not a conic: </translation>
+        </message>
+        <message>
+            <source>纵轴 y²/a²+x²/b²=1</source>
+            <translation>Vertical axis y²/a²+x²/b²=1</translation>
+        </message>
+        <message>
+            <source>这些条件在实数范围内无解：解出的参数为虚数、零或与图形不符。</source>
+            <translation>These conditions have no real solution: the solved parameters are imaginary, zero, or inconsistent with the figure.</translation>
+        </message>
+        <message>
+            <source>页面加载失败，请检查 ../assets/mathjax/es5/tex-svg.js 是否存在。</source>
+            <translation>Page failed to load; check whether ../assets/mathjax/es5/tex-svg.js exists.</translation>
+        </message>
+        <message>
+            <source>不可操作</source>
+            <translation>Cannot combine</translation>
+        </message>
+        <message>
+            <source>可操作</source>
+            <translation>Can combine</translation>
         </message>
     </context>
 </TS>

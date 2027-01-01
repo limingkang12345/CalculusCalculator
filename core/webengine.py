@@ -36,7 +36,10 @@ def ensure_webengine_ready(timeout_ms=15000):
     if _ready:
         return True
     try:
-        from PySide6.QtWebEngineWidgets import QWebEngineView
+        from importlib import import_module
+
+        QWebEngineView = getattr(
+            import_module("PySide6.QtWebEngineWidgets"), "QWebEngineView")
 
         # 视图不会显示，无需 resize：尺寸对进程拉起与 loadFinished 无影响。
         view = QWebEngineView()

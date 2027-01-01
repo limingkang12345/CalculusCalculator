@@ -1,13 +1,11 @@
 from PySide6.QtWidgets import QVBoxLayout, QWidget
 
-from core.webengine import ensure_webengine_ready
 from expr_calculator.expr_viewer import MainWindow as ExprCanvas
 
 
 class Expr(QWidget):
     def __init__(self, parent, fs):
         super().__init__(parent)
-        ensure_webengine_ready()
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0)

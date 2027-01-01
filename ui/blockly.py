@@ -4,10 +4,10 @@ import os
 import sys
 
 from PySide6.QtCore import QCoreApplication, QObject, QUrl, Signal, Slot
-from PySide6.QtWebChannel import QWebChannel
 from PySide6.QtWidgets import (QApplication, QDialog, QDialogButtonBox,
                                QListWidget, QVBoxLayout, QWidget)
 
+from core.webview import create_webview
 from ui.ui_blockly import Ui_blockly
 
 
@@ -38,7 +38,7 @@ class PythonBridge(QObject):
             return self.main
         if self.page is not None:
             try:
-                return self.page.view()
+                return self.page
             except Exception:
                 pass
         return None
@@ -364,11 +364,16 @@ class PythonBridge(QObject):
 class Blockly(QWidget, Ui_blockly):
     def __init__(self, parent, fs):
         super().__init__(parent)
-        # 首次创建积木编辑器时才拉起 WebEngine 内核进程（每进程至多等待一次），
-        # 启动阶段不再预初始化；内核就绪后下方 setupUi 创建的正式视图加载更快。
-        from core.webengine import ensure_webengine_ready
-        ensure_webengine_ready()
         self.setupUi(self)
+        from core.settings import current_language, current_theme
+        lang = current_language()
+        theme = current_theme()
+        english = lang == 'en_US'
+        loading_title = "Loading Blockly workspace…" if english else "正在加载积木工作区…"
+        loading_hint = ("First launch may take a few seconds; later opens are faster."
+                        if english else "首次打开需要几秒，之后会更快")
+        self.view = create_webview(self, title=loading_title, hint=loading_hint)
+        self.horizontalLayout.addWidget(self.view)
         # 积木编辑器使用独立于原生标签页的 fs（与主窗体共享 fs 互不影响）。
         # 函数名由"定义函数"积木放置/改名时通过 setFunctionNames 实时同步，
         # 完整定义在运行"定义函数"积木时写入。
@@ -390,29 +395,25 @@ class Blockly(QWidget, Ui_blockly):
 
         self.bridge = PythonBridge(self.fs)
         self.bridge.main = self.main
-        self.bridge.setPage(self.view.page())
-
-        self.channel = QWebChannel(self.view.page())
-        self.channel.registerObject('pyBridge', self.bridge)
-        self.view.page().setWebChannel(self.channel)
+        self.bridge.setPage(self.view)
+        self.view.set_bridge(
+            self.bridge, 'pyBridge',
+            ('pythonResult', 'formulaResult', 'cachePicked'))
 
         # 存档恢复：页面加载完成后再注入积木编辑器状态
         self._pending_state = None
         self._page_loaded = False
-        self.view.loadFinished.connect(self._on_page_loaded)
+        self.view.load_finished.connect(self._on_page_loaded)
 
         # 按当前语言与主题加载积木编辑器（zh_CN/en_US + light/dark）。
         # 注意：必须用 QUrl.setQuery 附加参数；直接拼接 "?lang=..." 会让
         # WebEngine 把 query 当作文件名的一部分而 ERR_FILE_NOT_FOUND。
-        from core.settings import current_language, current_theme
-        lang = current_language()
-        theme = current_theme()
-        self._current_lang = 'en_US' if lang == 'en_US' else 'zh_CN'
+        self._current_lang = 'en_US' if english else 'zh_CN'
         page_url = QUrl.fromLocalFile(self.index_path)
         page_url.setQuery('lang={}&theme={}'.format(
             self._current_lang,
             'dark' if theme == 'dark' else 'light'))
-        self.view.load(page_url)
+        self.view.load_url(page_url)
 
     # ------------------------------------------------------------------ #
     # 存档支持：状态序列化结果随存档 JSON 保存/恢复
@@ -431,7 +432,7 @@ class Blockly(QWidget, Ui_blockly):
         """按需切换积木编辑器页面主题（设置页"应用"时由主窗体调用）。"""
         t = 'dark' if theme == 'dark' else 'light'
         try:
-            self.view.page().runJavaScript(
+            self.view.runJavaScript(
                 'window.applyBlocklyTheme({});'.format(json.dumps(t)))
         except Exception:
             pass
@@ -458,14 +459,14 @@ class Blockly(QWidget, Ui_blockly):
             theme = 'light'
         page_url = QUrl.fromLocalFile(self.index_path)
         page_url.setQuery('lang={}&theme={}'.format(lang_code, theme))
-        self.view.load(page_url)
+        self.view.load_url(page_url)
 
     def _on_page_loaded(self, *_args):
         del _args
         self._page_loaded = True
         self._flush_pending_state()
         try:
-            self.view.page().runJavaScript('window.refreshFunctionList();')
+            self.view.runJavaScript('window.refreshFunctionList();')
         except Exception:
             pass
 
@@ -476,10 +477,10 @@ class Blockly(QWidget, Ui_blockly):
         self._pending_state = None
         try:
             if state:
-                self.view.page().runJavaScript(
+                self.view.runJavaScript(
                     'window.loadBlocklyState({});'.format(json.dumps(state)))
             else:
-                self.view.page().runJavaScript(
+                self.view.runJavaScript(
                     '(function(){if(window.workspace){window.workspace.clear();}'
                     'if(window.setInputValuesFromPython){'
                     'window.setInputValuesFromPython("{}");}})();')

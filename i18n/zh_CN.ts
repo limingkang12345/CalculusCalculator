@@ -1615,6 +1615,188 @@
             <source>预览：</source>
             <translation>预览：</translation>
         </message>
+        <message>
+            <location filename="../ui/functions.py" />
+            <source>请填写：</source>
+            <translation>请填写：</translation>
+        </message>
+        <message>
+            <location filename="../ui/functions.py" />
+            <source>已保存：</source>
+            <translation>已保存：</translation>
+        </message>
+        <message>
+            <location filename="../ui/functions.py" />
+            <source>已删除：</source>
+            <translation>已删除：</translation>
+        </message>
+        <message>
+            <location filename="../ui/functions.py" />
+            <source>更新定义</source>
+            <translation>更新定义</translation>
+        </message>
+        <message>
+            <location filename="../ui/functions.py" />
+            <source>（尚未定义{}）</source>
+            <translation>（尚未定义{}）</translation>
+        </message>
+        <message>
+            <location filename="../ui/functions.py" />
+            <source>复制为新对象</source>
+            <translation>复制为新对象</translation>
+        </message>
+        <message>
+            <location filename="../ui/functions.py" />
+            <source>加入计算区</source>
+            <translation>加入计算区</translation>
+        </message>
+        <message>
+            <location filename="../ui/functions.py" />
+            <source>绘此对象</source>
+            <translation>绘此对象</translation>
+        </message>
+        <message>
+            <location filename="../ui/functions.py" />
+            <source>x范围</source>
+            <translation>x范围</translation>
+        </message>
+        <message>
+            <location filename="../ui/functions.py" />
+            <source>y范围</source>
+            <translation>y范围</translation>
+        </message>
+        <message>
+            <location filename="../ui/functions.py" />
+            <source>临时表达式</source>
+            <translation>临时表达式</translation>
+        </message>
+        <message>
+            <location filename="../ui/functions.py" />
+            <source>临时表达式无效：</source>
+            <translation>临时表达式无效：</translation>
+        </message>
+        <message>
+            <location filename="../ui/functions.py" />
+            <source>保存图片失败：</source>
+            <translation>保存图片失败：</translation>
+        </message>
+        <message>
+            <location filename="../ui/functions.py" />
+            <source>全选</source>
+            <translation>全选</translation>
+        </message>
+        <message>
+            <location filename="../ui/functions.py" />
+            <source>反选</source>
+            <translation>反选</translation>
+        </message>
+        <message>
+            <location filename="../ui/functions.py" />
+            <source>另存为图片</source>
+            <translation>另存为图片</translation>
+        </message>
+        <message>
+            <location filename="../ui/functions.py" />
+            <source>图片已保存：</source>
+            <translation>图片已保存：</translation>
+        </message>
+        <message>
+            <location filename="../ui/functions.py" />
+            <source>坐标范围下限必须小于上限</source>
+            <translation>坐标范围下限必须小于上限</translation>
+        </message>
+        <message>
+            <location filename="../ui/functions.py" />
+            <source>坐标范围格式应为：下限, 上限</source>
+            <translation>坐标范围格式应为：下限, 上限</translation>
+        </message>
+        <message>
+            <location filename="../ui/functions.py" />
+            <source>复制 LaTeX</source>
+            <translation>复制 LaTeX</translation>
+        </message>
+        <message>
+            <location filename="../ui/functions.py" />
+            <source>复制文本</source>
+            <translation>复制文本</translation>
+        </message>
+        <message>
+            <location filename="../ui/functions.py" />
+            <source>存为函数</source>
+            <translation>存为函数</translation>
+        </message>
+        <message>
+            <location filename="../ui/functions.py" />
+            <source>尚未绘制图像</source>
+            <translation>尚未绘制图像</translation>
+        </message>
+        <message>
+            <location filename="../ui/functions.py" />
+            <source>已回填为输入</source>
+            <translation>已回填为输入</translation>
+        </message>
+        <message>
+            <location filename="../ui/functions.py" />
+            <source>已复制</source>
+            <translation>已复制</translation>
+        </message>
+        <message>
+            <location filename="../ui/functions.py" />
+            <source>已存入缓存区</source>
+            <translation>已存入缓存区</translation>
+        </message>
+        <message>
+            <location filename="../ui/functions.py" />
+            <source>已送入定义区</source>
+            <translation>已送入定义区</translation>
+        </message>
+        <message>
+            <location filename="../ui/functions.py" />
+            <source>搜索对象</source>
+            <translation>搜索对象</translation>
+        </message>
+        <message>
+            <location filename="../ui/functions.py" />
+            <source>无法计算范围端点：</source>
+            <translation>无法计算范围端点：</translation>
+        </message>
+        <message>
+            <location filename="../ui/functions.py" />
+            <source>最近结果：</source>
+            <translation>最近结果：</translation>
+        </message>
+        <message>
+            <location filename="../ui/functions.py" />
+            <source>没有可绘制的对象</source>
+            <translation>没有可绘制的对象</translation>
+        </message>
+        <message>
+            <location filename="../ui/functions.py" />
+            <source>该结果不是表达式，无法回填</source>
+            <translation>该结果不是表达式，无法回填</translation>
+        </message>
+        <message>
+            <location filename="../ui/functions.py" />
+            <source>该结果包含多个分量，请右键选择分量</source>
+            <translation>该结果包含多个分量，请右键选择分量</translation>
+        </message>
+        <message>
+            <location filename="../ui/functions.py" />
+            <source>输入表达式参与绘图，如 sin(x)</source>
+            <translation>输入表达式参与绘图，如 sin(x)</translation>
+        </message>
+        <message>
+            <location filename="../ui/functions.py" />
+            <source>送入定义区</source>
+            <translation>送入定义区</translation>
+        </message>
+        <message>
+            <location filename="../ui/functions.py" />
+            <source>（暂无最近结果）</source>
+            <translation>（暂无最近结果）</translation>
+        </message>
+
+
     </context>
     <context>
         <name>expr_calculator</name>
@@ -2403,14 +2585,6 @@
             <translation>k 为斜率，m 为纵截距</translation>
         </message>
         <message>
-            <source>标准方程 x²/a²+y²/b²=1</source>
-            <translation>标准方程 x²/a²+y²/b²=1</translation>
-        </message>
-        <message>
-            <source>a 为长半轴，b 为短半轴</source>
-            <translation>a 为长半轴，b 为短半轴</translation>
-        </message>
-        <message>
             <source>横轴 x²/a²−y²/b²=1</source>
             <translation>横轴 x²/a²−y²/b²=1</translation>
         </message>
@@ -2609,10 +2783,6 @@
         <message>
             <source>换元式只能包含一个变量，例如 x+1。</source>
             <translation>换元式只能包含一个变量，例如 x+1。</translation>
-        </message>
-        <message>
-            <source>页面加载失败，请检查 ../mathjax/es5/tex-svg.js 是否存在。</source>
-            <translation>页面加载失败，请检查 ../mathjax/es5/tex-svg.js 是否存在。</translation>
         </message>
         <message>
             <source>已选中：&lt;b&gt;{type}&lt;/b&gt; · 第 {depth} 层&lt;br&gt;{text}</source>
@@ -3107,6 +3277,10 @@
             <translation>展开同组</translation>
         </message>
         <message>
+            <source>步骤组 {group} · {count} 张</source>
+            <translation>步骤组 {group} · {count} 张</translation>
+        </message>
+        <message>
             <source>工具箱</source>
             <translation>工具箱</translation>
         </message>
@@ -3299,10 +3473,6 @@
             <translation>改写表达式</translation>
         </message>
         <message>
-            <source>整理画布（折叠中间步骤）</source>
-            <translation>整理画布（折叠中间步骤）</translation>
-        </message>
-        <message>
             <source>新建对象</source>
             <translation>新建对象</translation>
         </message>
@@ -3419,8 +3589,8 @@
             <translation>点与直线操作</translation>
         </message>
         <message>
-            <source>点击右下角「＋」添加对象；拖动卡片左上角红圈可移动。</source>
-            <translation>点击右下角「＋」添加对象；拖动卡片左上角红圈可移动。</translation>
+            <source>点击右下角「＋」添加对象；卡片自动排布，拖动卡片可组合或收纳。</source>
+            <translation>点击右下角「＋」添加对象；卡片自动排布，拖动卡片可组合或收纳。</translation>
         </message>
         <message>
             <source>点击表达式加入右侧计算区</source>
@@ -3643,10 +3813,6 @@
             <translation>还需要：{items}</translation>
         </message>
         <message>
-            <source>这些条件在实数范围内无解：解出的半轴为虚数或为零。\n</source>
-            <translation>这些条件在实数范围内无解：解出的半轴为虚数或为零。\n</translation>
-        </message>
-        <message>
             <source>这张卡不属于多卡步骤</source>
             <translation>这张卡不属于多卡步骤</translation>
         </message>
@@ -3751,10 +3917,176 @@
 当前只能把有限个根添加为卡片。</translation>
         </message>
         <message>
-            <source>这些条件在实数范围内无解：解出的半轴为虚数或为零。
-椭圆需要 焦距 &lt; 长轴长 且 0 &lt; e &lt; 1；双曲线需要 焦距 &gt; 实轴长 且 e &gt; 1。</source>
-            <translation>这些条件在实数范围内无解：解出的半轴为虚数或为零。
-椭圆需要 焦距 &lt; 长轴长 且 0 &lt; e &lt; 1；双曲线需要 焦距 &gt; 实轴长 且 e &gt; 1。</translation>
+            <source>布局：自动排布</source>
+            <translation>布局：自动排布</translation>
+        </message>
+        <message>
+            <source>布局：自由定位</source>
+            <translation>布局：自由定位</translation>
+        </message>
+        <message>
+            <source>点击切换自动排布 / 自由定位</source>
+            <translation>点击切换自动排布 / 自由定位</translation>
+        </message>
+        <message>
+            <source>折叠中间步骤</source>
+            <translation>折叠中间步骤</translation>
+        </message>
+        <message>
+            <source>自动排布</source>
+            <translation>自动排布</translation>
+        </message>
+        <message>
+            <source>已切换到自动排布</source>
+            <translation>已切换到自动排布</translation>
+        </message>
+        <message>
+            <source>已切换到自由定位</source>
+            <translation>已切换到自由定位</translation>
+        </message>
+        <message>
+            <source>已自动排布</source>
+            <translation>已自动排布</translation>
+        </message>
+        <message>
+            <source>已固定位置</source>
+            <translation>已固定位置</translation>
+        </message>
+        <message>
+            <source>已取消固定</source>
+            <translation>已取消固定</translation>
+        </message>
+        <message>
+            <source>已加入步骤组 {group}</source>
+            <translation>已加入步骤组 {group}</translation>
+        </message>
+        <message>
+            <source>已移出步骤组</source>
+            <translation>已移出步骤组</translation>
+        </message>
+        <message>
+            <source>固定位置</source>
+            <translation>固定位置</translation>
+        </message>
+        <message>
+            <source>取消固定</source>
+            <translation>取消固定</translation>
+        </message>
+        <message>
+            <source>固定</source>
+            <translation>固定</translation>
+        </message>
+        <message>
+            <source>加入步骤组</source>
+            <translation>加入步骤组</translation>
+        </message>
+        <message>
+            <source>加入步骤组 {group}</source>
+            <translation>加入步骤组 {group}</translation>
+        </message>
+        <message>
+            <source>移出分组</source>
+            <translation>移出分组</translation>
+        </message>
+        <message>
+            <source>点击聚焦本组推导链，再次点击取消</source>
+            <translation>点击聚焦本组推导链，再次点击取消</translation>
+        </message>
+        <message>
+            <source>A、B 不能同时为 0，否则不是直线</source>
+            <translation>A、B 不能同时为 0，否则不是直线</translation>
+        </message>
+        <message>
+            <source>a = b 时曲线是圆，请改用「圆」的方程形式</source>
+            <translation>a = b 时曲线是圆，请改用「圆」的方程形式</translation>
+        </message>
+        <message>
+            <source>a 为长半轴，b 为短半轴，焦点在 x 轴上</source>
+            <translation>a 为长半轴，b 为短半轴，焦点在 x 轴上</translation>
+        </message>
+        <message>
+            <source>a 为长半轴，b 为短半轴，焦点在 y 轴上</source>
+            <translation>a 为长半轴，b 为短半轴，焦点在 y 轴上</translation>
+        </message>
+        <message>
+            <source>p 不能为 0，否则曲线退化成一条直线</source>
+            <translation>p 不能为 0，否则曲线退化成一条直线</translation>
+        </message>
+        <message>
+            <source>从存储区删除</source>
+            <translation>从存储区删除</translation>
+        </message>
+        <message>
+            <source>半径必须大于 0</source>
+            <translation>半径必须大于 0</translation>
+        </message>
+        <message>
+            <source>半轴不能为 0，请检查 a、b</source>
+            <translation>半轴不能为 0，请检查 a、b</translation>
+        </message>
+        <message>
+            <source>参数取值使分母为 0，请检查 a、b、r、p 等参数</source>
+            <translation>参数取值使分母为 0，请检查 a、b、r、p 等参数</translation>
+        </message>
+        <message>
+            <source>双曲线需要 焦距 &gt; 实轴长 且 e &gt; 1。</source>
+            <translation>双曲线需要 焦距 &gt; 实轴长 且 e &gt; 1。</translation>
+        </message>
+        <message>
+            <source>圆需要半径大于 0。</source>
+            <translation>圆需要半径大于 0。</translation>
+        </message>
+        <message>
+            <source>已从存储区删除</source>
+            <translation>已从存储区删除</translation>
+        </message>
+        <message>
+            <source>抛物线需要 p &gt; 0，且准线、焦点与所选开口方向同侧。</source>
+            <translation>抛物线需要 p &gt; 0，且准线、焦点与所选开口方向同侧。</translation>
+        </message>
+        <message>
+            <source>条件解出的 p 为负，与所选开口方向相反：准线、焦点要与开口同侧</source>
+            <translation>条件解出的 p 为负，与所选开口方向相反：准线、焦点要与开口同侧</translation>
+        </message>
+        <message>
+            <source>椭圆的 a 是长半轴，需要 a ≥ b；长轴在 y 轴时请选「纵轴」形式</source>
+            <translation>椭圆的 a 是长半轴，需要 a ≥ b；长轴在 y 轴时请选「纵轴」形式</translation>
+        </message>
+        <message>
+            <source>椭圆需要 焦距 &lt; 长轴长 且 0 &lt; e &lt; 1。</source>
+            <translation>椭圆需要 焦距 &lt; 长轴长 且 0 &lt; e &lt; 1。</translation>
+        </message>
+        <message>
+            <source>横轴 x²/a²+y²/b²=1</source>
+            <translation>横轴 x²/a²+y²/b²=1</translation>
+        </message>
+        <message>
+            <source>求解变量（可多选）</source>
+            <translation>求解变量（可多选）</translation>
+        </message>
+        <message>
+            <source>生成的方程不是二次曲线：</source>
+            <translation>生成的方程不是二次曲线：</translation>
+        </message>
+        <message>
+            <source>纵轴 y²/a²+x²/b²=1</source>
+            <translation>纵轴 y²/a²+x²/b²=1</translation>
+        </message>
+        <message>
+            <source>这些条件在实数范围内无解：解出的参数为虚数、零或与图形不符。</source>
+            <translation>这些条件在实数范围内无解：解出的参数为虚数、零或与图形不符。</translation>
+        </message>
+        <message>
+            <source>页面加载失败，请检查 ../assets/mathjax/es5/tex-svg.js 是否存在。</source>
+            <translation>页面加载失败，请检查 ../assets/mathjax/es5/tex-svg.js 是否存在。</translation>
+        </message>
+        <message>
+            <source>不可操作</source>
+            <translation>不可操作</translation>
+        </message>
+        <message>
+            <source>可操作</source>
+            <translation>可操作</translation>
         </message>
     </context>
 </TS>

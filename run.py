@@ -39,11 +39,11 @@ def make_splash_pixmap(theme='light'):
     painter = QPainter(pm)
     painter.setRenderHint(QPainter.TextAntialiasing, True)
     painter.setPen(QColor(SPLASH_TEXT_COLOR))
-    painter.setFont(QFont("Microsoft YaHei", 24, QFont.Bold))
+    painter.setFont(QFont("Microsoft YaHei UI", 24, QFont.Bold))
     painter.drawText(pm.rect().adjusted(0, 30, 0, 0),
                      Qt.AlignHCenter | Qt.AlignVCenter,
                      "CalculusCalculator")
-    painter.setFont(QFont("Microsoft YaHei", 13))
+    painter.setFont(QFont("Microsoft YaHei UI", 13))
     painter.drawText(pm.rect().adjusted(0, -70, 0, 0),
                      Qt.AlignHCenter | Qt.AlignVCenter,
                      "微积分计算器")
@@ -236,7 +236,10 @@ def main():
     file_arg = open_file_arg()
     boot_step(splash, QCoreApplication.translate("Boot", "正在创建主窗口…"))
     with prof.stage("导入主窗口模块"):
-        from ui.main import MainWindow
+        from ui.main import MainWindow, apply_qss
+        from core.settings import load_saved_theme
+    with prof.stage("应用主题样式"):
+        apply_qss(load_saved_theme())
     with prof.stage("创建主窗口"):
         mainWindow = MainWindow(file_arg=file_arg)
 
@@ -255,11 +258,15 @@ def main():
 
     # 7. 启动完成：显示主窗口，再绑定菜单/应用主题（重活后置，先让窗口出现）
     with prof.stage("显示主窗口"):
-        splash.finish(mainWindow)
         mainWindow.show()
+        splash.finish(mainWindow)
 
     with prof.stage("初始化设置与菜单绑定"):
         mainWindow.setup()
+
+    with prof.stage("调度后台预热"):
+        from core.preload import schedule_preload
+        schedule_preload(mainWindow)
 
     # 8. 输出启动性能报告后进入事件循环
     prof.report()

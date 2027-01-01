@@ -38,15 +38,27 @@ code { background-color: #f0f0f0; padding: 1px 6px; border-radius: 3px; font-fam
 
 <p><b>Help</b> has a sidebar generated from the document headings: click a section to jump to it, and the entry for the section you are reading is highlighted while you scroll. The sidebar follows the interface language and the light / dark theme, and new chapters appear automatically — there is no table of contents to maintain.</p>
 
-<p>The <b>All-in-One</b> page is the main workspace, divided left to right into three areas with draggable splitters:</p>
+<p>The <b>All-in-One</b> page is the main workspace, divided left to right into three areas with draggable splitters (double-click a handle to restore the default proportions; widths are remembered):</p>
 <ol>
 <li><b>Define area</b>: pick a type (Function / Set / Vector / Plane Geometry / Solid Geometry) and define functions and objects, grouped by type in a tree list.</li>
 <li><b>Compute area</b>: pick a computation type (Compute, Derivative, Integral, Equation, Inequality, System of Equations, System of Inequalities, Plane Compute, Solid Compute, Transform, Solve Triangle — 11 in total).</li>
-<li><b>Plot area</b>: pick a mode (Plane Geometry / Solid Geometry / Function), check objects and click <b>Plot or Update</b>.</li>
+<li><b>Plot area</b>: pick a mode (Plane Geometry / Solid Geometry / Function), check objects and click <b>Plot</b>.</li>
 </ol>
 
 <div class="note">
-<b>Enter shortcut:</b> pressing <b>Enter</b> in the main input boxes triggers the corresponding button (e.g. "Compute", "Save"), so no mouse click is needed.
+<b>Keyboard shortcuts:</b> pressing <b>Enter</b> in the main input boxes triggers the corresponding button (e.g. "Compute", "Save"). <b>Ctrl+Enter</b> triggers the save or compute action anywhere in the Define / Compute area, and <b>Esc</b> clears the current input table. When a parameter is missing, its row header turns red, focus moves to that cell, and the message appears at the bottom of the area.
+</div>
+
+<div class="note">
+<b>Continuous definition:</b> after saving, the name switches to the next free name while all other parameters stay, so you can create points back to back by just editing coordinates and pressing Enter. Double-click an object row or right-click in the tree for <b>Edit definition / Duplicate as new object / Add to compute area / Plot this object / Delete definition</b>; while editing an existing object the button reads "Update definition". Object drop-downs show a coordinate or equation summary, and switch to typable filtering when many objects exist.
+</div>
+
+<div class="note">
+<b>Type grouping and recent use:</b> the type drop-downs of the Define and Compute areas are split into groups by separators (Compute: Algebra, Equations &amp; Inequalities, Geometry); recently used types move to the top and the order is remembered in settings.
+</div>
+
+<div class="note">
+<b>Recent results:</b> below the Compute output the page keeps the last 8 results (type, input summary and result). Single-click restores the preview and current result; double-click fills the result back into the input expression when it reduces to a single expression. Right-click for <b>Copy LaTeX / Copy text / Store in cache / Save as function / Send to define area</b>. Multi-component results (solution sets, coordinates, system solutions) list each component in the right-click menu; "Save as" only saves directly when a single expression can be extracted, otherwise an inline message appears and the typed text is kept.
 </div>
 
 <h2>1. Input Syntax</h2>
@@ -105,7 +117,7 @@ It must start with a half-width <code>$</code>; otherwise the expression is pars
 </table>
 
 <h2>4. Function Plotting</h2>
-<p>In the Plot area choose "Function mode": type an expression (e.g. <code>sin(x)</code>) or check a function defined in the Define area, set the domain endpoints (default <code>[-10, 10]</code>, expressions allowed) and click <b>Plot or Update</b>. Graphs are rendered by Matplotlib, discontinuities are handled automatically (e.g. <code>1/x</code> breaks at 0), the y-axis scales to the visible range, and zooming, panning and saving are supported.</p>
+<p>In the Plot area choose "Function mode": check the functions defined in the Define area; set the coordinate ranges in <b>x range</b> and <b>y range</b> (format "lower, upper", default <code>-10, 10</code>, expressions such as <code>pi</code> allowed; leave y range empty or enter <code>auto</code> to scale automatically), and optionally type a one-off expression in <b>Temporary expression</b> (e.g. <code>sin(x)</code>) that is plotted without saving; then click <b>Plot</b>. Graphs are rendered by Matplotlib, discontinuities are handled automatically (e.g. <code>1/x</code> breaks at 0), and zooming, panning and saving are supported.</p>
 
 <h2>5. Plane / Solid Geometry</h2>
 <p>In the Define area choose "Plane Geometry" or "Solid Geometry", then pick a <b>creation method</b>, fill in the <b>object name</b> and the <b>parameters</b> (separated by half-width commas), and press Enter or click <b>Save</b>. Parameters refer to the names of already defined objects.</p>
@@ -128,7 +140,7 @@ It must start with a half-width <code>$</code>; otherwise the expression is pars
 <tr><td>Feet of perpendiculars</td><td>From a point to a plane; from a point to a line</td></tr>
 </table>
 
-<p><b>Plotting</b>: choose the matching mode in the Plot area; all objects are checked by default — uncheck what you do not need and click <b>Plot or Update</b>. Solid mode renders a rotatable 3D view (transparent planes, coloured lines).</p>
+<p><b>Plotting</b>: choose the matching mode in the Plot area; all objects are checked by default (unchecked items are remembered per mode) and you click <b>Plot</b>. After saving or deleting a definition, producing a new function from a computation, changing check marks or switching mode, an existing canvas redraws automatically (debounced) with the current selection; switching modes or having nothing to draw keeps the old canvas, and the 3D view angle is preserved after redraw. Above the object list there are <b>Search / Select all / Invert selection</b> and a <b>Save as image</b> shortcut; searching only filters the list without touching check marks. Solid mode renders a rotatable 3D view (transparent planes, coloured lines).</p>
 
 <h2>6. Geometry Computation</h2>
 <p>In the Compute area choose "Plane Compute" or "Solid Compute" and pass the <b>names</b> of defined objects as parameters (comma-separated).</p>
@@ -160,7 +172,7 @@ It must start with a half-width <code>$</code>; otherwise the expression is pars
 <li><b>Resizing</b>: drag the vertical bar between storage and computation to resize the left column (160–520px); the toolbox and bottom tab area also have draggable splitters. Sizes are saved with the file.</li>
 <li><b>Adding objects</b>: the "+" button at the lower right of the computation area opens a two-tab dialog; the first tab contains the original common-object templates, the second accepts expressions / equations / functions with a live preview, and the third is the former geometric-expression dialog.</li>
 <li><b>Point drag</b>: dropping a point card onto another point offers distance, slope of the connecting line, or the line equation. Dropping a point onto a line card offers point-line distance, the perpendicular line through the point, and coordinate substitution using the line equation (e.g. (x1, k*x1+m) or ((y1-m)/k, y1)).</li>
-<li><b>Canvas</b>: cards are placed freely; the slider at the upper right scales the font (42px by default).</li>
+<li><b>Canvas</b>: cards are arranged automatically in step-group clusters with free-space packing that reflows with the window width and font size; while dragging a card, every other card shows a collision frame tagged "Can combine" or "Cannot combine". Dragging a card onto another card combines them, onto empty space pins it at the drop point, and onto the storage area stores it. The slider at the upper right scales the font (42px by default) together with card titles, notes, origins and buttons.</li>
 <li><b>Properties</b> (right): title, expression, variables and range of the selected card; the splitter is draggable (150–520px).</li>
 <li><b>Detail pane</b> (bottom): tree structure and SymPy expression of the selected node.</li>
 </ul>
@@ -205,13 +217,15 @@ It must start with a half-width <code>$</code>; otherwise the expression is pars
 <h3>Card management and origins</h3>
 <ul>
 <li><b>Numbers</b>: each card shows <code>#3</code> at the bottom-left; derived cards also show their origins, e.g. "from #1 ellipse, #2 line", so the x₁+x₂ / x₁·x₂ cards produced by a system solve are traceable.</li>
-<li><b>Groups</b>: cards produced by one solve share a colour bar; selecting any card highlights the whole group.</li>
+<li><b>Groups</b>: cards produced by one solve share a step-group container (tinted panel, colour bar and a header with the card count) and stack vertically in step order; groups and standalone cards pack into available space and never overlap after font, collapse or window changes. Selecting any card highlights the whole group.</li>
+<li><b>Auto layout / free placement</b>: the Layout button in the right panel switches modes; Auto arrange reflows the canvas while respecting pinned cards; switching to free placement keeps current positions, and old archives open in free placement to preserve manual positions. Dropping a card on empty space pins it at the drop point (a Pinned badge appears); dropping it on another group's header joins that group, and dragging it out of the group box removes it from the group. Dragging snaps to an 8px grid and shows guide lines when aligned with neighbouring cards.</li>
+<li><b>Group header and derivation links</b>: hovering a step group or card shows faint dashed lines from sources to the current card; clicking a group header focuses that group (others fade out), and clicking again or pressing <code>Esc</code> clears it. Right-click a card to pin / unpin it, remove it from a group, or join another step group.</li>
 <li><b>Context menu</b>: Vieta substitution, fixed point, factor, copy, collapse, delete.</li>
 </ul>
 
 <h3>Storage and computation areas</h3>
 <ul>
-<li>The left side of the canvas is the <b>storage area</b>: one rendered formula per row, with no transforms; click a row to add that expression to the computation area on the right.</li>
+<li>The left side of the canvas is the <b>storage area</b>: one rendered formula per row, with no transforms; click a row to add that expression to the computation area on the right, or click <b>×</b> at the row end to remove it from storage.</li>
 <li>Use the <b>Store</b> button at a card's lower right, or drag the card onto the storage area. Identical expressions are stored only once.</li>
 <li>Stored expressions are saved in <code>.cca</code> files; the right panel now shows only the properties of the selected card or node.</li>
 </ul>
@@ -234,7 +248,7 @@ It must start with a half-width <code>$</code>; otherwise the expression is pars
 <li><b>All actions (Ctrl+K)</b>: every calculation grouped by intent and searchable by name or by the textbook term (midpoint chord, Vieta, homogenization, chord length&hellip;); each row shows whether it is ready or which card is missing, and Enter runs it.</li>
 <li><b>Grouped menus</b>: the card menu and the Selection panel group actions by intent &mdash; Measure (polar, chord, focal radius, two-point relations), Relate (Vieta, substitute a point, simultaneous equations, pencil), Create (parametrization, intersections, points on a ratio), Decide (extrema, ranges, loci, fixed points). Each group shows at most six items and the whole menu at most twelve, with the rest under More; hovering an item shows its one-line explanation.</li>
 <li><b>One dialog for every calculation</b>: two-point relations, point-and-line, expression combination, Vieta substitution, fixed points and simultaneous equations all use the same dialog &mdash; it computes a checkable list of results, and Vieta can rewrite the target card in place.</li>
-<li><b>Multi-select</b>: <code>Shift+click</code> a card, or hover and click the dot on the card's left edge; the "Selection" section of the toolbox on the right lists what the current selection can do, and the context menu offers the same actions. Dragging one card onto another remains a shortcut.</li>
+<li><b>Multi-select</b>: <code>Shift+click</code> a card, or click the always-visible dot on the card's left edge; the "Selection" section of the toolbox on the right lists what the current selection can do, and the context menu offers the same actions. Dragging one card onto another remains a shortcut.</li>
 <li><b>Vieta substitution</b>: eliminates x1, y1, x2, y2 using the Vieta relations of the chosen line and curve; symmetric expressions simplify directly and equations give a relation in the parameters. Asymmetric conditions (such as k1 = λk2 or x1 = 2x2) are eliminated into a parameter relation, while an asymmetric quantity alone has no value and is reported as needing an extra condition. Preconditions such as the discriminant are reported with the result; you can overwrite the card or save the result as a new one.</li>
 <li><b>Fixed point</b>: choose a parametric line and a relation card; the relation is factored over algebraic extensions and each branch gives a fixed point; known points can be excluded.</li>
 <li><b>Conic quantities</b>: right-click two or more selected cards and the menu lists what that combination supports &mdash; "curve + point" also gives "substitute the point into the curve" which turns x²/a²−y²/b²=1 into the relation in the point's coordinates; for ellipses and hyperbolas the parameters are the semi-axes themselves, so condition-based creation solves for the semi-axes directly; value-range constraints are added one by one from preset kinds (variable range, line-curve intersection, positivity) with a live preview. "curve + point" gives polar / tangent / chord of contact, midpoint chord, focal radius, and translation with homogenization; "curve + line" gives chord length with the discriminant, and the range of a parameter; "curve + curve" gives a pencil of conics and their intersections; a single curve card gives foci and directrices, or a parametrization; a parametric expression gives its extremum or value range (constraints such as k&lt;&radic;3 or -1&le;y&le;1 are accepted, and the feasible interval plus the equality condition are reported); two expressions give a locus, optionally together with a condition card. Tick the results in the dialog to create several cards at once. A curve card also offers foci and directrices or a parametrization; a point card can be split into x = … and y = … cards, and the point-to-line dialog reports the foot of the perpendicular.</li>

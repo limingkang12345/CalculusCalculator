@@ -69,6 +69,8 @@ def _table_widget_key(widget):
 
 def _lineedit_key(lineedit):
     """输入框的存档键：objectName → 表格单元格（表名#行号）→ 父控件内序号。"""
+    if getattr(lineedit, "no_save", False):
+        return None
     name = lineedit.objectName()
     if name:
         return name
@@ -522,7 +524,7 @@ def _restore_blockly(main_class, json_data):
         bridge.fs = {k: v for k, v in fs_data.items()
                      if isinstance(v, list) and len(v) >= 4}
         try:
-            tab_widget.view.page().runJavaScript('window.refreshFunctionList();')
+            tab_widget.view.runJavaScript('window.refreshFunctionList();')
         except Exception:
             pass
 

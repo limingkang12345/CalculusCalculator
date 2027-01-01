@@ -60,12 +60,28 @@ def collect_modules(package_dir):
     return modules
 
 
+IS_WIN = sys.platform.startswith("win")
+BACKEND = "win" if IS_WIN else "linux"
+OTHER_BACKEND = "core.webview." + ("linux" if IS_WIN else "win")
+
 ui_modules = collect_modules("ui")
-core_modules = collect_modules("core")
+core_modules = [m for m in collect_modules("core") if m != OTHER_BACKEND]
 expr_modules = collect_modules("expr_calculator")
 
 # 需要打包的全部模块（显式枚举，确保冻结后均可导入）
-includes = ui_modules + core_modules + expr_modules + ["lazy_loader"]
+includes = ui_modules + core_modules + expr_modules + ["lazy_loader", "core.webview." + BACKEND]
+
+excludes = (
+    [
+        "PySide6.QtWebEngineCore",
+        "PySide6.QtWebEngineQuick",
+        "PySide6.QtWebEngineWidgets",
+        "PySide6.QtWebChannel",
+        "PySide6.QtWebView",
+    ]
+    if IS_WIN
+    else ["qtwebview2", "wryview"]
+) + [OTHER_BACKEND]
 
 # 版本号与 core/settings.py 的 APP_VERSION 同源，避免两处不一致
 APP_VERSION = "2.3.0"
@@ -80,8 +96,9 @@ setup(
         "build_exe": {
             "include_files": files,
             "includes": includes,
+            "excludes": excludes,
             # 常规包；静态资源统一由 include_files 的 assets/ 提供
-            "packages": ["ui", "core", "expr_calculator", "lazy_loader"],
+            "packages": ["ui", "core", "core.webview", "expr_calculator", "lazy_loader"],
         }
     },
     executables=[target],

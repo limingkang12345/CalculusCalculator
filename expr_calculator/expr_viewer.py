@@ -41,8 +41,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
-from PySide6.QtWebEngineWidgets import QWebEngineView
-from PySide6.QtWebChannel import QWebChannel
+from core.webview import create_webview
 
 from expr_calculator.conic import Conic, Line
 from expr_calculator.conic_actions import ACTIONS as CONIC_ACTIONS, CONIC_KEYS, INTENT_ORDER
@@ -327,7 +326,7 @@ def _display_color(color: str, theme=None) -> str:
 
 def _page_texts() -> dict:
     return {
-        "empty_hint": _t("点击右下角「＋」添加对象；拖动卡片左上角红圈可移动。"),
+        "empty_hint": _t("点击右下角「＋」添加对象；卡片自动排布，拖动卡片可组合或收纳。"),
         "size_label": _t("字号"),
         "node_handle_title": _t("拖拽选中节点"),
         "transform_title": _t("变形选中节点"),
@@ -350,9 +349,12 @@ def _page_texts() -> dict:
         "storage_title": _t("存储区"),
         "storage_hint": _t("点击表达式加入右侧计算区"),
         "storage_filter": _t("过滤存储区"),
+        "storage_delete_title": _t("从存储区删除"),
         "store_button": _t("存储"),
         "add_title": _t("添加对象"),
         "pick_title": _t("多选（Shift+单击）"),
+        "drag_ok": _t("可操作"),
+        "drag_no": _t("不可操作"),
         "selection_head": _t("对已选 {count} 张卡"),
         "pick_add": _t("多选加入"),
         "pick_remove": _t("取消多选"),
@@ -363,6 +365,14 @@ def _page_texts() -> dict:
         "more_actions": _t("更多（还有 {count} 项）"),
         "fold_group": _t("折叠同组中间步骤"),
         "expand_group": _t("展开同组"),
+        "group_label": _t("步骤组 {group} · {count} 张"),
+        "pin": _t("固定位置"),
+        "unpin": _t("取消固定"),
+        "pinned_tag": _t("固定"),
+        "join_group": _t("加入步骤组"),
+        "join_group_item": _t("加入步骤组 {group}"),
+        "remove_group": _t("移出分组"),
+        "group_focus_tip": _t("点击聚焦本组推导链，再次点击取消"),
     }
 
 
@@ -375,10 +385,40 @@ def _page_language() -> str:
     return "en" if str(lang).lower().startswith("en") else "zh-CN"
 
 
+_MATHJAX_LOADER = """<script>
+window.ensureMathJax = function () {
+  if (window.MathJax && MathJax.startup && MathJax.startup.promise) {
+    return MathJax.startup.promise;
+  }
+  if (window.__mathJaxPromise) {
+    return window.__mathJaxPromise;
+  }
+  window.__mathJaxPromise = new Promise(function (resolve, reject) {
+    var script = document.createElement('script');
+    script.src = '../assets/mathjax/es5/tex-svg.js';
+    script.onload = function () {
+      if (window.MathJax && MathJax.startup && MathJax.startup.promise) {
+        MathJax.startup.promise.then(resolve, reject);
+      } else {
+        reject(new Error('MathJax init failed'));
+      }
+    };
+    script.onerror = function () {
+      window.__mathJaxPromise = null;
+      reject(new Error('MathJax load failed'));
+    };
+    document.head.appendChild(script);
+  });
+  return window.__mathJaxPromise;
+};
+</script>"""
+
+
 def page_html(template: str, theme=None) -> str:
     texts = _page_texts()
     theme = _normalize_theme(theme)
     page = template.replace("@@THEME_CSS@@", _THEME_CSS)
+    page = page.replace("@@MATHJAX_LOADER@@", _MATHJAX_LOADER)
     page = page.replace("@@BODY_CLASS@@", "dark" if theme == "dark" else "")
     page = page.replace("@@COLOR_SCHEME@@", theme)
     page = page.replace("@@LANG@@", _page_language())
@@ -406,7 +446,7 @@ PAGE = """<!DOCTYPE html>
   options: {enableMenu: false},
   startup: {typeset: false}
 };</script>
-<script src="../assets/mathjax/es5/tex-svg.js"></script>
+@@MATHJAX_LOADER@@
 <script src="qrc:///qtwebchannel/qwebchannel.js"></script>
 <style>
   @@THEME_CSS@@
@@ -432,12 +472,22 @@ PAGE = """<!DOCTYPE html>
   }
   #storage-list {display: flex; flex-direction: column; gap: 6px;}
   .storage-item {
-    padding: 6px 8px; border-radius: 8px; border: 1px solid var(--card-border);
+    position: relative;
+    padding: 6px 26px 6px 8px; border-radius: 8px; border: 1px solid var(--card-border);
     background: var(--card-bg); cursor: pointer;
     font-size: 16px; color: var(--ink);
     overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   }
   .storage-item:hover {border-color: var(--accent); background: var(--btn-hover-bg);}
+  .storage-item-body {overflow: hidden; text-overflow: ellipsis;}
+  .storage-item-delete {
+    position: absolute; right: 4px; top: 50%; transform: translateY(-50%);
+    width: 18px; height: 18px; padding: 0; border: 0; border-radius: 4px;
+    display: flex; align-items: center; justify-content: center;
+    background: transparent; color: var(--hint);
+    font: 14px/1 "Microsoft YaHei", sans-serif; cursor: pointer;
+  }
+  .storage-item-delete:hover {background: var(--danger-bg); color: var(--danger);}
   #canvas-wrap {
     position: absolute; left: 260px; right: 0; top: 0; bottom: 0;
     overflow: auto; padding: 16px; box-sizing: border-box;
@@ -458,10 +508,66 @@ PAGE = """<!DOCTYPE html>
     font: 14px/1.9 "Microsoft YaHei", sans-serif; pointer-events: none;
   }
   .math-item {
-    position: absolute; box-sizing: border-box;
-    padding: 16px 22px 34px; background: var(--card-bg);
+    position: absolute; box-sizing: border-box; z-index: 1;
+    display: flex; flex-direction: column; align-items: stretch;
+    row-gap: 0.12em;
+    padding: 0.24em 0.3em 0.22em; background: var(--card-bg);
     border: 1px solid var(--card-border); border-radius: 12px;
     box-shadow: var(--card-shadow);
+    line-height: 1.2;
+    min-width: 0;
+  }
+  .card-top, .card-foot {
+    display: flex; align-items: center; gap: 0.14em; min-width: 0;
+  }
+  .group-box {
+    position: absolute; box-sizing: border-box; z-index: 0;
+    border-radius: 16px;
+    background: rgba(128, 128, 128, 0.045);
+    background: color-mix(in srgb, var(--group-color, var(--accent)) 6%, transparent);
+    border: 1px solid rgba(128, 128, 128, 0.16);
+    border-color: color-mix(in srgb, var(--group-color, var(--accent)) 28%, transparent);
+    pointer-events: none;
+  }
+  .group-box-label {
+    position: absolute; left: 12px; top: 8px; height: 18px;
+    display: flex; align-items: center; gap: 6px;
+    font-family: "Microsoft YaHei", sans-serif;
+    font-size: clamp(11px, 0.26em, 16px); line-height: 18px;
+    color: var(--muted); white-space: nowrap;
+    pointer-events: auto; cursor: pointer; user-select: none;
+  }
+  .group-box-label:hover {color: var(--ink);}
+  .math-item.group-dim, .group-box.group-dim {opacity: 0.24;}
+  .math-item.group-hover {border-color: var(--group-color, var(--accent));}
+  .group-box.group-hover {border-color: var(--group-color, var(--accent));}
+  .math-item.pinned::before {
+    content: attr(data-pin-label);
+    position: absolute; left: 18px; top: -9px; z-index: 11;
+    height: 16px; line-height: 16px; padding: 0 6px;
+    border-radius: 999px; background: var(--accent);
+    color: var(--badge-ink-on-accent);
+    font: 10px/16px "Microsoft YaHei", sans-serif;
+    white-space: nowrap; pointer-events: none;
+  }
+  .free-mode .math-item.pinned::before {display: none;}
+  #link-layer {
+    position: absolute; left: 0; top: 0; width: 100%; height: 100%;
+    z-index: 2; pointer-events: none; overflow: visible;
+  }
+  #link-layer > path {
+    fill: none; stroke-width: 1.4; stroke-opacity: 0.5;
+    stroke-dasharray: 4 3; stroke-linecap: round;
+  }
+  .snap-guide {
+    position: fixed; display: none; z-index: 55;
+    background: var(--accent); opacity: 0.65; pointer-events: none;
+  }
+  #snap-guide-v {width: 1px;}
+  #snap-guide-h {height: 1px;}
+  .group-box-dot {
+    width: 7px; height: 7px; border-radius: 50%;
+    background: var(--group-color, var(--accent)); display: inline-block;
   }
   .math-item::after {
     content: ''; position: absolute; left: 14px; right: 14px; top: 0; height: 3px;
@@ -472,15 +578,17 @@ PAGE = """<!DOCTYPE html>
     box-shadow: 0 0 0 2px var(--accent-soft), var(--card-shadow);
   }
   .card-origin {
-    position: absolute; left: 12px; right: 92px; bottom: 8px;
-    font: 10px/1.4 "Microsoft YaHei", sans-serif; color: var(--hint);
+    flex: 1 1 0; min-width: 3em;
+    font-family: "Microsoft YaHei", sans-serif;
+    font-size: clamp(8px, 0.23em, 20px); line-height: 1.25; color: var(--hint);
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
     pointer-events: none;
   }
   .math-item.collapsed .card-origin {display: none;}
   .card-guard {
-    position: absolute; left: 14px; right: 92px; bottom: 24px;
-    font: 10px/1.4 "Microsoft YaHei", sans-serif; color: var(--hint);
+    flex: 0 0 auto; min-width: 0; max-width: 24em;
+    font-family: "Microsoft YaHei", sans-serif;
+    font-size: clamp(8px, 0.23em, 20px); line-height: 1.25; color: var(--hint);
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
     pointer-events: none;
   }
@@ -494,80 +602,91 @@ PAGE = """<!DOCTYPE html>
     border-color: var(--danger); background: var(--danger-bg);
   }
   .drag-handle {
-    position: absolute; left: -11px; top: -11px;
-    width: 24px; height: 24px; border-radius: 50%;
+    position: absolute; left: -10px; top: -10px;
+    width: 20px; height: 20px; border-radius: 50%;
     border: 1.5px solid var(--l0); background: var(--handle-bg); color: var(--l0);
     display: flex; align-items: center; justify-content: center;
-    font-size: 14px; line-height: 1; cursor: grab; user-select: none;
+    font-size: 12px; line-height: 1; cursor: grab; user-select: none;
     z-index: 10; opacity: 0.7;
   }
   .drag-handle:hover {opacity: 1; background: var(--danger-bg);}
   .math-item.dragging .drag-handle {cursor: grabbing;}
   .card-note {
-    position: absolute; right: 10px; top: 8px; z-index: 11;
-    padding: 1px 7px; border-radius: 999px;
+    flex: 0 0 auto; max-width: 9em;
+    padding: 0.08em 0.5em; border-radius: 999px;
     background: var(--note-bg); border: 1px solid var(--card-border);
-    color: var(--muted); font: 11px/1.6 "Microsoft YaHei", sans-serif;
-    pointer-events: none; white-space: nowrap;
+    color: var(--muted); font-family: "Microsoft YaHei", sans-serif;
+    font-size: clamp(8px, 0.24em, 22px); line-height: 1.3;
+    pointer-events: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   }
   .card-actions {
-    position: absolute; right: 6px; bottom: 6px; z-index: 12;
-    display: flex; gap: 4px;
+    flex: 0 0 auto;
+    display: flex; align-items: center; gap: 0.08em;
   }
   .card-button {
-    border: 1px solid var(--btn-border); border-radius: 5px;
-    background: var(--btn-bg); color: var(--muted);
-    font: 11px/1.4 "Microsoft YaHei", sans-serif;
-    padding: 2px 7px; cursor: pointer; user-select: none;
+    border: 1px solid var(--card-border); border-radius: 5px;
+    background: transparent; color: var(--muted);
+    font-family: "Microsoft YaHei", sans-serif;
+    font-size: clamp(9px, 0.27em, 26px); line-height: 1.25;
+    padding: 0.16em 0.5em; cursor: pointer; user-select: none;
     white-space: nowrap;
   }
-  .card-button:hover {background: var(--btn-hover-bg); color: var(--btn-hover-ink);}
+  .card-button:hover {
+    background: var(--btn-hover-bg); border-color: var(--btn-border);
+    color: var(--btn-hover-ink);
+  }
   .card-button.delete:hover {background: var(--danger-bg); border-color: var(--danger); color: var(--danger);}
   .math-item.selected {
     border-color: var(--accent);
     box-shadow: 0 0 0 2px var(--accent-soft), var(--card-shadow);
   }
   .card-title {
-    font: 11px/1.4 "Microsoft YaHei", sans-serif; color: var(--muted);
-    margin: 0 0 5px; max-width: 240px; white-space: nowrap;
+    flex: 1 1 auto; min-width: 0; max-width: 12em;
+    font-family: "Microsoft YaHei", sans-serif;
+    font-size: clamp(9px, 0.27em, 24px); line-height: 1.35; color: var(--muted);
+    margin: 0; white-space: nowrap;
     overflow: hidden; text-overflow: ellipsis; cursor: text;
   }
   .card-title:empty::before {content: "@@TITLE_PLACEHOLDER@@"; color: var(--placeholder);}
   .title-input {
-    font: 11px "Microsoft YaHei", sans-serif; color: var(--ink);
+    font: inherit; color: var(--ink);
     border: 1px solid var(--accent); border-radius: 4px;
     background: var(--card-bg);
-    padding: 0 4px; width: 150px; outline: none;
+    padding: 0 4px; width: 10em; max-width: 100%; box-sizing: border-box; outline: none;
   }
   .math-item.collapsed {
-    padding: 6px 12px; border-radius: 8px; box-shadow: none;
+    display: flex; flex-direction: row; align-items: center; min-width: 0;
+    row-gap: 0; padding: 0.18em 0.34em; border-radius: 10px; box-shadow: none;
     background: var(--collapsed-bg); font-size: 0.66em;
   }
+  .math-item.collapsed .card-top,
+  .math-item.collapsed .card-foot {display: contents;}
   .math-item.collapsed .card-title {
-    display: inline; margin: 0 10px 0 0; font-size: 10px;
-    max-width: 160px; vertical-align: middle;
+    display: block; order: 1; flex: 0 0 auto; margin: 0 10px 0 0;
+    font-size: clamp(9px, 0.34em, 22px);
+    max-width: 160px;
   }
   .math-item.collapsed .card-title:empty::before {content: none;}
   .math-item.collapsed .item-content {
-    position: relative; display: inline-block; color: var(--ink);
-    vertical-align: middle;
+    position: relative; display: block; order: 2; flex: 0 0 auto; color: var(--ink);
   }
   .math-item.collapsed .drag-handle {
     left: -9px; top: -9px; width: 18px; height: 18px;
     border-width: 1px; font-size: 11px;
   }
   .math-item.collapsed .card-note {
-    position: static; display: inline-block; margin-left: 8px;
-    vertical-align: middle; font-size: 10px; border-color: var(--card-border);
+    position: static; display: block; order: 3; flex: 0 0 auto; margin-left: 8px;
+    font-size: clamp(8px, 0.32em, 20px);
+    border-color: var(--card-border);
   }
   .math-item.collapsed .card-actions {
-    position: static; display: inline-flex; margin-left: 6px;
-    vertical-align: middle;
+    position: static; display: inline-flex; order: 4; margin-left: 6px;
   }
   .math-item.collapsed .card-actions .card-button {display: none;}
   .math-item.collapsed .card-actions .card-button.collapse {
-    display: inline-block; padding: 0 5px; border: none;
-    background: transparent; color: var(--hint); font-size: 10px;
+    display: inline-block; padding: 0.08em 0.35em; border: none;
+    background: transparent; color: var(--hint);
+    font-size: clamp(9px, 0.34em, 22px);
   }
   .math-item.collapsed .card-actions .card-button.collapse:hover {
     background: var(--btn-hover-bg); color: var(--btn-hover-ink);
@@ -577,7 +696,14 @@ PAGE = """<!DOCTYPE html>
   .math-item.collapsed g[id*="__l1-"],
   .math-item.collapsed g[id*="__l2-"],
   .math-item.collapsed g[id*="__l3-"] {color: var(--ink);}
-  .item-content {position: relative; color: var(--ink); display: inline-block;}
+  .item-content {
+    position: relative; color: var(--ink); display: block;
+    flex: 0 0 auto; min-width: 0; line-height: 0;
+  }
+  .math-item .item-content mjx-container {
+    display: block !important; margin: 0 !important; text-align: left !important;
+  }
+  .math-item .item-content mjx-container > svg {display: block;}
   .item-content.error {
     color: var(--danger); font: 14px/1.6 "Microsoft YaHei", sans-serif;
     white-space: pre-wrap; max-width: 520px;
@@ -661,19 +787,52 @@ PAGE = """<!DOCTYPE html>
   #card-menu button.disabled {opacity: .45; cursor: default;}
   #card-menu button.disabled:hover {background: transparent;}
   .card-pick {
-    position: absolute; left: -11px; top: 14px;
+    position: absolute; left: -9px; top: 13px;
     width: 18px; height: 18px; border-radius: 50%;
     border: 1.5px solid var(--muted); background: var(--handle-bg);
     color: var(--accent); font: 11px/15px "Microsoft YaHei", sans-serif;
     text-align: center; cursor: pointer; z-index: 10;
-    opacity: 0; transition: opacity 0.12s;
+    box-shadow: var(--card-shadow);
+    opacity: .85; transition: opacity 0.12s, border-color 0.12s, background 0.12s;
   }
-  .math-item:hover .card-pick {opacity: .6;}
-  .card-pick:hover {opacity: 1; border-color: var(--accent);}
+  .math-item:hover .card-pick {opacity: 1; border-color: var(--accent);}
+  .card-pick:hover {opacity: 1; border-color: var(--accent); background: var(--accent-soft);}
   .math-item.picked {border-color: var(--accent); border-style: dashed;}
   .math-item.picked .card-pick {
     opacity: 1; background: var(--accent-soft); border-color: var(--accent);
   }
+  #drag-hints {
+    position: fixed; inset: 0; z-index: 8; pointer-events: none; display: none;
+  }
+  #drag-hints.active {display: block;}
+  .drag-hint {
+    position: absolute; box-sizing: border-box; border-radius: 12px;
+    border: 1.5px dashed var(--muted); background: transparent;
+    transition: background 0.1s, border-color 0.1s;
+  }
+  .drag-hint-label {
+    position: absolute; right: 4px; top: 4px;
+    padding: 1px 7px; border-radius: 999px;
+    background: var(--card-bg); color: var(--muted);
+    border: 1px solid currentColor;
+    font: 11px/1.5 "Microsoft YaHei", sans-serif; white-space: nowrap;
+  }
+  .drag-hint.ok {border-color: var(--accent);}
+  .drag-hint.ok .drag-hint-label {color: var(--accent);}
+  .drag-hint.no {border-style: dotted;}
+  .drag-hint.no .drag-hint-label {color: var(--hint);}
+  .drag-hint.ok.over {
+    border-style: solid; box-shadow: inset 0 0 0 2px var(--accent-soft);
+    background: color-mix(in srgb, var(--accent) 10%, transparent);
+  }
+  .drag-hint.ok.over .drag-hint-label {
+    background: var(--accent); color: var(--badge-ink-on-accent); border-color: var(--accent);
+  }
+  .drag-hint.no.over {
+    border-style: solid; border-color: var(--danger);
+    background: color-mix(in srgb, var(--danger) 12%, transparent);
+  }
+  .drag-hint.no.over .drag-hint-label {color: var(--danger); border-color: var(--danger);}
 </style>
 <style id="scrollbar-theme"></style>
 </head>
@@ -690,15 +849,27 @@ PAGE = """<!DOCTYPE html>
 <div id="canvas-wrap" class="@@BODY_CLASS@@">
   <div id="canvas">
     <div id="empty-hint">@@EMPTY_HINT@@</div>
+    <svg id="link-layer" xmlns="http://www.w3.org/2000/svg">
+      <defs>
+        <marker id="link-arrow" viewBox="0 0 8 8" refX="7" refY="4"
+          markerWidth="5" markerHeight="5" orient="auto-start-reverse">
+          <path d="M0 1 L7 4 L0 7" fill="none" stroke="context-stroke"
+            stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+        </marker>
+      </defs>
+    </svg>
   </div>
 </div>
 <div id="selection-box"></div>
 <div id="selection-tag"></div>
+<div id="drag-hints"></div>
 <div id="node-handle" title="@@NODE_HANDLE_TITLE@@">⠿</div>
 <div id="transform-button" title="@@TRANSFORM_TITLE@@">@@TRANSFORM_TEXT@@</div>
 <div id="action-badge"></div>
 <div id="card-menu"></div>
 <button id="add-fab" type="button" title="@@ADD_TITLE@@">+</button>
+<div id="snap-guide-v" class="snap-guide"></div>
+<div id="snap-guide-h" class="snap-guide"></div>
 <script>
 const T = @@I18N@@;
 const canvas = document.getElementById('canvas');
@@ -719,6 +890,7 @@ let hoverNode = null;
 let hoverRect = null;
 let actionTarget = null;
 let dragState = null;
+let dragHints = [];
 let nodeDrag = null;
 let suppressClickUntil = 0;
 let typesetQueue = Promise.resolve();
@@ -738,19 +910,35 @@ function setStorage(items) {
   (items || []).forEach(function (entry, index) {
     const row = document.createElement('div');
     row.className = 'storage-item';
-    row.textContent = '$$' + entry.latex + '$$';
+    const body = document.createElement('div');
+    body.className = 'storage-item-body';
+    body.textContent = '$$' + entry.latex + '$$';
     row.addEventListener('click', function () {
       if (window.bridge && window.bridge.addFromStorage) {
         try { window.bridge.addFromStorage(index); } catch (err) {}
       }
     });
+    row.appendChild(body);
+    const remove = document.createElement('button');
+    remove.type = 'button';
+    remove.className = 'storage-item-delete';
+    remove.textContent = '×';
+    remove.title = T.storage_delete_title;
+    remove.addEventListener('click', function (event) {
+      event.preventDefault();
+      event.stopPropagation();
+      if (window.bridge && window.bridge.removeFromStorage) {
+        try { window.bridge.removeFromStorage(index); } catch (err) {}
+      }
+    });
+    row.appendChild(remove);
     list.appendChild(row);
   });
   filterStorage();
   if (items && items.length) {
-    MathJax.startup.promise.then(function () {
+    window.ensureMathJax().then(function () {
       return MathJax.typesetPromise([list]);
-    });
+    }).catch(function () {});
   }
 }
 
@@ -789,6 +977,7 @@ function highlightGroup(group) {
   canvas.querySelectorAll('.math-item').forEach(function (el) {
     el.classList.toggle('group-active', !!activeGroup && el.dataset.group === activeGroup);
   });
+  updateGroupLinks();
 }
 
 function clearSelection(notify) {
@@ -1034,7 +1223,7 @@ function performAction(action) {
   hideBadge();
 }
 
-function selectNode(group) {
+function selectNode(group, notify) {
   const id = group.id;
   const item = group.closest('.math-item');
   const meta = nodeMeta[id] || {};
@@ -1078,14 +1267,14 @@ function selectNode(group) {
   canvas.querySelectorAll('.math-item').forEach(function (el) {
     el.classList.toggle('selected', el === item);
   });
-  if (window.bridge && window.bridge.select) {
+  if (notify !== false && window.bridge && window.bridge.select) {
     try { window.bridge.select(item ? item.dataset.id : '', id); } catch (err) {}
   }
 }
 
-function selectById(id) {
+function selectById(id, notify) {
   const group = document.getElementById(id);
-  if (group) selectNode(group);
+  if (group) selectNode(group, notify);
 }
 
 function buildGhost(group, svg, svgRect) {
@@ -1233,25 +1422,515 @@ function overlappingItems(rect, item, gap) {
   return result;
 }
 
-function itemsOverlap(rect, item, gap) {
-  return overlappingItems(rect, item, gap).length > 0;
+const LAYOUT_PAD = 24;
+const LAYOUT_GAP = 16;
+const GROUP_PAD_X = 12;
+const GROUP_PAD_TOP = 10;
+const GROUP_HEADER_H = 18;
+const GROUP_HEADER_GAP = 8;
+const GROUP_GAP = 10;
+const GROUP_PAD_BOTTOM = 12;
+let layoutTimer = null;
+let layoutCommit = false;
+let layoutFocusId = null;
+let groupBoxMap = new Map();
+let layoutMode = 'auto';
+let focusedGroup = null;
+let hoveredGroup = null;
+
+function ensureGroupBox(group) {
+  let box = groupBoxMap.get(group);
+  if (box) return box;
+  box = document.createElement('div');
+  box.className = 'group-box';
+  box.dataset.group = group;
+  const label = document.createElement('div');
+  label.className = 'group-box-label';
+  label.title = T.group_focus_tip || '';
+  const dot = document.createElement('span');
+  dot.className = 'group-box-dot';
+  const text = document.createElement('span');
+  label.appendChild(dot);
+  label.appendChild(text);
+  label.addEventListener('click', function (event) {
+    event.preventDefault();
+    event.stopPropagation();
+    toggleGroupFocus(group);
+  });
+  box.appendChild(label);
+  box._labelText = text;
+  canvas.appendChild(box);
+  groupBoxMap.set(group, box);
+  return box;
+}
+
+function removeUnusedGroupBoxes(active) {
+  groupBoxMap.forEach(function (box, group) {
+    if (!active.has(group)) {
+      box.remove();
+      groupBoxMap.delete(group);
+    }
+  });
+}
+
+function isPinned(item) {
+  return item.dataset.pinned === '1';
+}
+
+function applyPinnedVisual(item, pinned) {
+  item.dataset.pinned = pinned ? '1' : '';
+  item.classList.toggle('pinned', !!pinned);
+  if (pinned) item.dataset.pinLabel = T.pinned_tag || '固定';
+  else item.removeAttribute('data-pin-label');
+}
+
+function clearGroupHoverClasses() {
+  canvas.querySelectorAll('.math-item.group-hover').forEach(function (el) {
+    el.classList.remove('group-hover');
+  });
+  groupBoxMap.forEach(function (box) { box.classList.remove('group-hover'); });
+}
+
+function refreshGroupFocusClasses() {
+  if (layoutMode !== 'auto') {
+    focusedGroup = null;
+    canvas.querySelectorAll('.math-item.group-dim').forEach(function (el) {
+      el.classList.remove('group-dim');
+    });
+    groupBoxMap.forEach(function (box) { box.classList.remove('group-dim'); });
+    return;
+  }
+  if (focusedGroup && !groupBoxMap.has(focusedGroup)) focusedGroup = null;
+  const active = focusedGroup || null;
+  canvas.querySelectorAll('.math-item').forEach(function (el) {
+    el.classList.toggle('group-dim',
+      !!active && (el.dataset.group || '') !== active);
+  });
+  groupBoxMap.forEach(function (box, group) {
+    box.classList.toggle('group-dim', !!active && group !== active);
+  });
+}
+
+function toggleGroupFocus(group) {
+  if (layoutMode !== 'auto' || !group) return;
+  focusedGroup = (focusedGroup === group) ? null : group;
+  refreshGroupFocusClasses();
+  updateGroupLinks();
+}
+
+function updateGroupLinks() {
+  const layer = document.getElementById('link-layer');
+  if (!layer) return;
+  Array.from(layer.children).forEach(function (child) {
+    if (child.tagName && child.tagName.toLowerCase() === 'path') child.remove();
+  });
+  const group = hoveredGroup || focusedGroup || activeGroup;
+  if (!group) return;
+  const canvasRect = canvas.getBoundingClientRect();
+  const cards = Array.from(canvas.querySelectorAll('.math-item')).filter(function (el) {
+    return (el.dataset.group || '') === group;
+  });
+  cards.forEach(function (card) {
+    const sources = Array.isArray(card._sources) ? card._sources : [];
+    if (!sources.length) return;
+    const tr = card.getBoundingClientRect();
+    const tx = tr.right - canvasRect.left;
+    const ty = tr.top + tr.height / 2 - canvasRect.top;
+    const targetBox = groupBoxMap.get(group);
+    let lane = targetBox
+      ? targetBox.offsetLeft + targetBox.offsetWidth - 4
+      : tx + 14;
+    sources.forEach(function (sourceId) {
+      const source = canvas.querySelector(
+        '.math-item[data-id="' + sourceId + '"]');
+      if (!source || source === card) return;
+      const sr = source.getBoundingClientRect();
+      const sx = sr.right - canvasRect.left;
+      const sy = sr.top + sr.height / 2 - canvasRect.top;
+      const laneX = Math.max(lane, sx + 8, tx + 8);
+      const color = (card.style.getPropertyValue('--group-color') || '').trim()
+        || 'var(--accent)';
+      const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+      path.setAttribute('d', 'M ' + sx + ' ' + sy + ' C ' + laneX + ' ' + sy
+        + ', ' + laneX + ' ' + ty + ', ' + tx + ' ' + ty);
+      path.setAttribute('stroke', color);
+      path.setAttribute('marker-end', 'url(#link-arrow)');
+      layer.appendChild(path);
+    });
+  });
+}
+
+function buildClusters() {
+  const items = Array.from(canvas.querySelectorAll('.math-item'));
+  items.forEach(function (item) {
+    if (!isPinned(item)) item.style.width = '';
+  });
+  const grouped = new Map();
+  items.forEach(function (item) {
+    if (isPinned(item)) return;
+    const group = item.dataset.group || '';
+    if (!group) return;
+    if (!grouped.has(group)) grouped.set(group, []);
+    grouped.get(group).push(item);
+  });
+  const visibleGroups = new Map();
+  grouped.forEach(function (cards, group) {
+    if (cards.length >= 2) visibleGroups.set(group, cards);
+  });
+  visibleGroups.forEach(function (cards) {
+    let maxWidth = 0;
+    cards.forEach(function (card) {
+      const width = Math.ceil(card.getBoundingClientRect().width);
+      if (width > maxWidth) maxWidth = width;
+    });
+    cards.forEach(function (card) { card.style.width = maxWidth + 'px'; });
+  });
+  const emitted = new Set();
+  const clusters = [];
+  items.forEach(function (item) {
+    if (isPinned(item)) return;
+    const group = item.dataset.group || '';
+    if (group && visibleGroups.has(group)) {
+      if (emitted.has(group)) return;
+      emitted.add(group);
+      const cards = visibleGroups.get(group);
+      let innerWidth = 0;
+      const heights = [];
+      cards.forEach(function (card) {
+        const rect = card.getBoundingClientRect();
+        const width = Math.ceil(rect.width);
+        const height = Math.ceil(rect.height) || 1;
+        if (width > innerWidth) innerWidth = width;
+        heights.push(height);
+      });
+      let contentHeight = 0;
+      heights.forEach(function (height, index) {
+        contentHeight += height + (index ? GROUP_GAP : 0);
+      });
+      const color = (cards[0].style.getPropertyValue('--group-color') || '').trim();
+      clusters.push({
+        kind: 'group', group: group, cards: cards, heights: heights,
+        width: innerWidth + 2 * GROUP_PAD_X,
+        headerHeight: GROUP_PAD_TOP + GROUP_HEADER_H + GROUP_HEADER_GAP,
+        height: GROUP_PAD_TOP + GROUP_HEADER_H + GROUP_HEADER_GAP
+          + contentHeight + GROUP_PAD_BOTTOM,
+        color: color
+      });
+      return;
+    }
+    const rect = item.getBoundingClientRect();
+    const height = Math.ceil(rect.height) || 1;
+    clusters.push({
+      kind: 'single', cards: [item], heights: [height],
+      width: Math.max(1, Math.ceil(rect.width)), height: height
+    });
+  });
+  return clusters;
+}
+
+function splitFreeRects(rects, used) {
+  const pieces = [];
+  rects.forEach(function (rect) {
+    if (used.x >= rect.x + rect.w - 0.01 || used.x + used.w <= rect.x + 0.01
+        || used.y >= rect.y + rect.h - 0.01 || used.y + used.h <= rect.y + 0.01) {
+      pieces.push(rect);
+      return;
+    }
+    if (used.x > rect.x + 0.01) {
+      pieces.push({x: rect.x, y: rect.y, w: used.x - rect.x, h: rect.h});
+    }
+    if (used.x + used.w < rect.x + rect.w - 0.01) {
+      pieces.push({
+        x: used.x + used.w, y: rect.y,
+        w: rect.x + rect.w - (used.x + used.w), h: rect.h
+      });
+    }
+    if (used.y > rect.y + 0.01) {
+      pieces.push({x: rect.x, y: rect.y, w: rect.w, h: used.y - rect.y});
+    }
+    if (used.y + used.h < rect.y + rect.h - 0.01) {
+      pieces.push({
+        x: rect.x, y: used.y + used.h, w: rect.w,
+        h: rect.y + rect.h - (used.y + used.h)
+      });
+    }
+  });
+  const unique = new Map();
+  pieces.forEach(function (rect) {
+    if (rect.w <= 0.01 || rect.h <= 0.01) return;
+    const key = [rect.x, rect.y, rect.w, rect.h].map(function (v) {
+      return Math.round(v * 100) / 100;
+    }).join(',');
+    if (!unique.has(key)) unique.set(key, rect);
+  });
+  const list = Array.from(unique.values());
+  const result = [];
+  list.forEach(function (a) {
+    let contained = false;
+    list.forEach(function (b) {
+      if (a === b) return;
+      if (a.x >= b.x - 0.01 && a.y >= b.y - 0.01
+          && a.x + a.w <= b.x + b.w + 0.01
+          && a.y + a.h <= b.y + b.h + 0.01) {
+        contained = true;
+      }
+    });
+    if (!contained) result.push(a);
+  });
+  return result.length ? result : list;
+}
+
+function packClusters(clusters, contentWidth, obstacles) {
+  const gap = LAYOUT_GAP;
+  let free = [{x: 0, y: 0, w: contentWidth, h: 100000}];
+  (obstacles || []).forEach(function (obstacle) {
+    const x1 = Math.max(0, obstacle.x - gap);
+    const y1 = Math.max(0, obstacle.y - gap);
+    const x2 = Math.min(contentWidth, obstacle.x + obstacle.w + gap);
+    const y2 = obstacle.y + obstacle.h + gap;
+    if (x2 > x1 + 0.01 && y2 > y1 + 0.01) {
+      free = splitFreeRects(free, {x: x1, y: y1, w: x2 - x1, h: y2 - y1});
+    }
+  });
+  const places = [];
+  clusters.forEach(function (cluster) {
+    let best = null;
+    free.forEach(function (rect) {
+      if (rect.w + 0.01 < cluster.width || rect.h + 0.01 < cluster.height) return;
+      if (!best || rect.y < best.y - 0.01
+          || (Math.abs(rect.y - best.y) <= 0.01 && rect.x < best.x)) {
+        best = {x: rect.x, y: rect.y};
+      }
+    });
+    if (!best) {
+      let bottom = 0;
+      free.forEach(function (rect) {
+        if (rect.y > bottom) bottom = rect.y;
+      });
+      best = {x: 0, y: bottom};
+    }
+    places.push(best);
+    free = splitFreeRects(free, {
+      x: best.x, y: best.y,
+      w: cluster.width + gap, h: cluster.height + gap
+    });
+  });
+  return places;
+}
+
+function runAutoLayout() {
+  const wrap = document.getElementById('canvas-wrap');
+  const clusters = buildClusters();
+  if (!wrap) return [];
+  const allItems = Array.from(canvas.querySelectorAll('.math-item'));
+  const baseWidth = Math.max(280, Math.floor(wrap.clientWidth - 32));
+  let maxClusterWidth = 0;
+  clusters.forEach(function (cluster) {
+    if (cluster.width > maxClusterWidth) maxClusterWidth = cluster.width;
+  });
+  const pad = Math.max(0, Math.min(LAYOUT_PAD,
+    Math.floor((baseWidth - maxClusterWidth) / 2)));
+  const pinned = [];
+  let maxPinnedRight = 0;
+  let maxPinnedBottom = 0;
+  allItems.forEach(function (item) {
+    if (!isPinned(item)) return;
+    const rect = item.getBoundingClientRect();
+    const width = Math.max(1, Math.ceil(rect.width));
+    const height = Math.max(1, Math.ceil(rect.height));
+    const left = parseFloat(item.style.left) || 0;
+    const top = parseFloat(item.style.top) || 0;
+    const relX = Math.max(0, left - pad);
+    const relY = Math.max(0, top - pad);
+    pinned.push({
+      item: item, x: relX, y: relY, w: width, h: height,
+      left: left, top: top
+    });
+    if (relX + width > maxPinnedRight) maxPinnedRight = relX + width;
+    if (top + height > maxPinnedBottom) maxPinnedBottom = top + height;
+  });
+  const contentWidth = Math.max(baseWidth - 2 * pad, maxClusterWidth,
+    maxPinnedRight);
+  if (!clusters.length && !pinned.length) {
+    removeUnusedGroupBoxes(new Set());
+    canvas.style.width = baseWidth + 'px';
+    canvas.style.height = Math.max(360, wrap.clientHeight - 32) + 'px';
+    updateEmptyHint();
+    return [];
+  }
+  const places = packClusters(clusters, contentWidth, pinned);
+  const positions = [];
+  const activeGroups = new Set();
+  let maxBottom = maxPinnedBottom;
+  clusters.forEach(function (cluster, index) {
+    const x = pad + places[index].x;
+    const y = pad + places[index].y;
+    if (cluster.kind === 'group') {
+      activeGroups.add(cluster.group);
+      const box = ensureGroupBox(cluster.group);
+      box.style.left = x + 'px';
+      box.style.top = y + 'px';
+      box.style.width = cluster.width + 'px';
+      box.style.height = cluster.height + 'px';
+      if (cluster.color) box.style.setProperty('--group-color', cluster.color);
+      else box.style.removeProperty('--group-color');
+      const label = (T.group_label || '步骤组 {group} · {count} 张')
+        .replace('{group}', cluster.group)
+        .replace('{count}', String(cluster.cards.length));
+      if (box._labelText) box._labelText.textContent = label;
+      let cardY = y + cluster.headerHeight;
+      const cardX = x + GROUP_PAD_X;
+      cluster.cards.forEach(function (card, cardIndex) {
+        card.style.left = cardX + 'px';
+        card.style.top = cardY + 'px';
+        positions.push({
+          id: card.dataset.id,
+          x: Math.round(cardX),
+          y: Math.round(cardY)
+        });
+        cardY += cluster.heights[cardIndex] + GROUP_GAP;
+      });
+      maxBottom = Math.max(maxBottom, y + cluster.height);
+    } else {
+      const card = cluster.cards[0];
+      card.style.left = x + 'px';
+      card.style.top = y + 'px';
+      positions.push({
+        id: card.dataset.id,
+        x: Math.round(x),
+        y: Math.round(y)
+      });
+      maxBottom = Math.max(maxBottom, y + cluster.height);
+    }
+  });
+  pinned.forEach(function (entry) {
+    positions.push({
+      id: entry.item.dataset.id,
+      x: Math.round(entry.left),
+      y: Math.round(entry.top)
+    });
+  });
+  removeUnusedGroupBoxes(activeGroups);
+  const canvasWidth = Math.max(baseWidth, contentWidth + 2 * pad);
+  const canvasHeight = Math.max(360, maxBottom);
+  canvas.style.width = canvasWidth + 'px';
+  canvas.style.height = canvasHeight + 'px';
+  updateEmptyHint();
+  return positions;
+}
+
+function sendPositions(positions, commit) {
+  if (window.bridge && window.bridge.layoutItems) {
+    try {
+      window.bridge.layoutItems(JSON.stringify({
+        items: positions, commit: !!commit
+      }));
+    } catch (err) {}
+  }
+}
+
+function scheduleAutoLayout(commit, focusId) {
+  if (layoutMode !== 'auto') return;
+  if (commit) layoutCommit = true;
+  if (focusId) layoutFocusId = focusId;
+  if (layoutTimer !== null) clearTimeout(layoutTimer);
+  layoutTimer = setTimeout(flushAutoLayout, 30);
+}
+
+function flushAutoLayout() {
+  layoutTimer = null;
+  if (layoutMode !== 'auto') {
+    layoutCommit = false;
+    layoutFocusId = null;
+    return;
+  }
+  const commit = layoutCommit;
+  const focusId = layoutFocusId;
+  layoutCommit = false;
+  layoutFocusId = null;
+  const positions = runAutoLayout();
+  if (selectedId) {
+    const group = document.getElementById(selectedId);
+    if (group) selectNode(group, false);
+  }
+  hideBadge();
+  setHover(null);
+  refreshGroupFocusClasses();
+  updateGroupLinks();
+  if (focusId) focusItem(focusId);
+  sendPositions(positions, commit);
+}
+
+function ensureFreeCanvasSize() {
+  const wrap = document.getElementById('canvas-wrap');
+  if (!wrap) return;
+  let maxRight = 0;
+  let maxBottom = 0;
+  canvas.querySelectorAll('.math-item').forEach(function (item) {
+    const left = parseFloat(item.style.left) || 0;
+    const top = parseFloat(item.style.top) || 0;
+    const right = left + (item.offsetWidth || 0);
+    const bottom = top + (item.offsetHeight || 0);
+    if (right > maxRight) maxRight = right;
+    if (bottom > maxBottom) maxBottom = bottom;
+  });
+  const width = Math.max(2200, Math.floor(wrap.clientWidth - 32), maxRight + 40);
+  const height = Math.max(1400, Math.floor(wrap.clientHeight - 32), maxBottom + 40);
+  canvas.style.width = width + 'px';
+  canvas.style.height = height + 'px';
 }
 
 function findFreeSpot(item) {
-  const width = item.offsetWidth;
-  const height = item.offsetHeight;
+  const rect = item.getBoundingClientRect();
+  const width = Math.ceil(rect.width) || item.offsetWidth;
+  const height = Math.ceil(rect.height) || item.offsetHeight;
   const wrap = document.getElementById('canvas-wrap');
-  const viewWidth = wrap && wrap.clientWidth > 0 ? wrap.clientWidth : canvas.clientWidth;
+  const viewWidth = wrap && wrap.clientWidth > 32 ? wrap.clientWidth - 32 : canvas.clientWidth;
   const maxX = Math.max(24, Math.min(canvas.clientWidth, viewWidth) - width - 24);
   const maxY = Math.max(24, canvas.clientHeight - height - 24);
   for (let y = 24; y <= maxY; y += 40) {
     for (let x = 24; x <= maxX; x += 40) {
       item.style.left = x + 'px';
       item.style.top = y + 'px';
-      if (!itemsOverlap(item.getBoundingClientRect(), item, 12)) return {x: x, y: y};
+      if (overlappingItems(item.getBoundingClientRect(), item, 12).length === 0) {
+        return {x: x, y: y};
+      }
     }
   }
-  return {x: 24, y: 24};
+  const fallbackY = Math.max(24, maxY + 40);
+  item.style.left = '24px';
+  item.style.top = fallbackY + 'px';
+  return {x: 24, y: fallbackY};
+}
+
+function setLayoutMode(mode) {
+  const next = (mode === 'free') ? 'free' : 'auto';
+  if (layoutTimer !== null) {
+    clearTimeout(layoutTimer);
+    layoutTimer = null;
+  }
+  layoutCommit = false;
+  layoutFocusId = null;
+  layoutMode = next;
+  canvas.classList.toggle('free-mode', layoutMode === 'free');
+  clearGroupHoverClasses();
+  hoveredGroup = null;
+  if (layoutMode === 'free') {
+    focusedGroup = null;
+    removeUnusedGroupBoxes(new Set());
+    refreshGroupFocusClasses();
+    updateGroupLinks();
+    ensureFreeCanvasSize();
+    updateEmptyHint();
+  } else {
+    refreshGroupFocusClasses();
+    scheduleAutoLayout(false);
+  }
+}
+
+function refreshAutoLayout() {
+  if (layoutMode === 'auto') scheduleAutoLayout(false);
+  else setLayoutMode('auto');
 }
 
 function createItemElement(data) {
@@ -1259,7 +1938,10 @@ function createItemElement(data) {
   item.className = 'math-item';
   item.dataset.id = data.id;
   item.dataset.kind = data.kind || 'expression';
+  item.dataset.role = data.role || '';
   item.dataset.group = data.group || '';
+  item._sources = Array.isArray(data.sources) ? data.sources.map(String) : [];
+  applyPinnedVisual(item, !!data.pinned);
   if (data.color) item.style.setProperty('--group-color', data.color);
   item.addEventListener('contextmenu', function (event) {
     event.preventDefault();
@@ -1286,6 +1968,9 @@ function createItemElement(data) {
     event.stopPropagation();
     startTitleEdit(item);
   });
+  const top = document.createElement('div');
+  top.className = 'card-top';
+  top.appendChild(title);
 
   const content = document.createElement('div');
   content.className = 'item-content';
@@ -1352,7 +2037,10 @@ function createItemElement(data) {
   origin.textContent = (data.ref ? '#' + data.ref : '')
     + (data.origin ? '  ' + data.origin : '');
   origin.title = origin.textContent;
-  item.append(handle, title, content, layer, origin);
+  const foot = document.createElement('div');
+  foot.className = 'card-foot';
+  foot.append(origin, actions);
+  item.append(handle, top, content, layer, foot);
   const checkMark = data.check === 'ok' ? '✓' : (data.check === 'bad' ? '⚠' : '');
   const noteText = [checkMark, data.note || ''].filter(Boolean).join(' ');
   if (noteText) {
@@ -1363,7 +2051,7 @@ function createItemElement(data) {
       note.title = data.check === 'ok' ? T.check_ok : T.check_bad;
       if (data.check === 'bad') note.classList.add('failed');
     }
-    item.appendChild(note);
+    top.appendChild(note);
   }
   const guards = Array.isArray(data.guards) ? data.guards : [];
   if (guards.length) {
@@ -1371,9 +2059,8 @@ function createItemElement(data) {
     guard.className = 'card-guard';
     guard.textContent = guards.join('，');
     guard.title = T.guard_title.replace('{text}', guards.join('；'));
-    item.appendChild(guard);
+    item.insertBefore(guard, foot);
   }
-  item.appendChild(actions);
   const pick = document.createElement('div');
   pick.className = 'card-pick';
   pick.title = T.pick_title;
@@ -1459,7 +2146,7 @@ function focusItem(itemId) {
   if (ir.top < wr.top) wrap.scrollTop -= wr.top - ir.top + 16;
 }
 
-function setItemMeta(itemId, ref, group, color, origin, groupSize) {
+function setItemMeta(itemId, ref, group, color, origin, groupSize, sourcesJson) {
   const item = canvas.querySelector('.math-item[data-id="' + itemId + '"]');
   if (!item) return;
   item.dataset.group = group || '';
@@ -1471,13 +2158,26 @@ function setItemMeta(itemId, ref, group, color, origin, groupSize) {
     target.title = target.textContent;
   }
   if (typeof groupSize === 'number') item.dataset.groupSize = String(groupSize);
+  if (Array.isArray(sourcesJson)) {
+    item._sources = sourcesJson.map(String);
+  } else if (typeof sourcesJson === 'string') {
+    try {
+      const parsed = JSON.parse(sourcesJson);
+      item._sources = Array.isArray(parsed) ? parsed.map(String) : [];
+    } catch (err) {}
+  }
   if (activeGroup) highlightGroup(activeGroup);
+  scheduleAutoLayout(false);
+  refreshGroupFocusClasses();
+  updateGroupLinks();
 }
 
 function setCollapsedById(itemId, collapsed) {
   const item = document.querySelector('.math-item[data-id="' + itemId + '"]');
   if (!item) return;
   setCollapsed(item, !!collapsed);
+  if (layoutMode === 'auto') scheduleAutoLayout(false);
+  else ensureFreeCanvasSize();
 }
 
 function setCollapsed(item, collapsed) {
@@ -1512,11 +2212,13 @@ async function toggleCollapse(item) {
   if (window.bridge && window.bridge.setCollapsed) {
     try { window.bridge.setCollapsed(item.dataset.id, collapsed); } catch (err) {}
   }
+  if (layoutMode === 'auto') scheduleAutoLayout(false);
+  else ensureFreeCanvasSize();
 }
 
 function typesetItem(item) {
   const content = item.querySelector('.item-content');
-  return MathJax.startup.promise.then(function () {
+  return window.ensureMathJax().then(function () {
     return MathJax.typesetPromise([content]);
   });
 }
@@ -1529,11 +2231,8 @@ function queueTypeset(item) {
 
 async function addItem(data) {
   const item = createItemElement(data);
-  const pinned = typeof data.x === 'number' && typeof data.y === 'number';
-  const startX = pinned ? data.x : 24;
-  const startY = pinned ? data.y : 24;
-  item.style.left = startX + 'px';
-  item.style.top = startY + 'px';
+  item.style.left = '0px';
+  item.style.top = '0px';
   canvas.appendChild(item);
   registerMeta(data.id, data.meta);
   try {
@@ -1545,15 +2244,17 @@ async function addItem(data) {
     content.classList.add('error');
     content.textContent = String(err);
   }
-  const pos = pinned ? {x: startX, y: startY} : findFreeSpot(item);
-  updateEmptyHint();
-  focusItem(item.dataset.id);
-  if (window.bridge && window.bridge.placeItem) {
-    try { window.bridge.placeItem(data.id, pos.x, pos.y); } catch (err) {}
+  if (layoutMode === 'auto') {
+    scheduleAutoLayout(true, item.dataset.id);
+  } else {
+    const pos = findFreeSpot(item);
+    updateEmptyHint();
+    focusItem(item.dataset.id);
+    sendPositions([{id: item.dataset.id, x: pos.x, y: pos.y}], true);
   }
 }
 
-async function updateItem(itemId, source, meta, selectId, kind, note, plain) {
+async function updateItem(itemId, source, meta, selectId, kind, note, plain, role) {
   const item = Array.from(canvas.querySelectorAll('.math-item')).find(function (el) {
     return el.dataset.id === itemId;
   });
@@ -1563,14 +2264,15 @@ async function updateItem(itemId, source, meta, selectId, kind, note, plain) {
   hideBadge();
   registerMeta(itemId, meta);
   item.dataset.kind = kind || 'expression';
+  item.dataset.role = role || '';
   let noteElement = item.querySelector('.card-note');
   if (note) {
     if (!noteElement) {
       noteElement = document.createElement('div');
       noteElement.className = 'card-note';
-      const actions = item.querySelector('.card-actions');
-      if (actions) {
-        item.insertBefore(noteElement, actions);
+      const top = item.querySelector('.card-top');
+      if (top) {
+        top.appendChild(noteElement);
       } else {
         item.appendChild(noteElement);
       }
@@ -1594,6 +2296,8 @@ async function updateItem(itemId, source, meta, selectId, kind, note, plain) {
     content.classList.add('error');
     content.textContent = String(err);
   }
+  if (layoutMode === 'auto') scheduleAutoLayout(false);
+  else ensureFreeCanvasSize();
 }
 
 async function setCanvas(items) {
@@ -1615,6 +2319,8 @@ async function setCanvas(items) {
     }
   }
   updateEmptyHint();
+  if (layoutMode === 'auto') scheduleAutoLayout(false);
+  else ensureFreeCanvasSize();
 }
 
 function clearCanvas() {
@@ -1624,8 +2330,13 @@ function clearCanvas() {
   picked.clear();
   selectionActions = [];
   canvas.querySelectorAll('.math-item').forEach(function (item) { item.remove(); });
+  groupBoxMap.forEach(function (box) { box.remove(); });
+  groupBoxMap.clear();
   nodeMeta = {};
   updateEmptyHint();
+  updateGroupLinks();
+  if (layoutMode === 'auto') scheduleAutoLayout(false);
+  else ensureFreeCanvasSize();
   syncPicked();
 }
 
@@ -1639,6 +2350,221 @@ function removeItem(itemId) {
   item.remove();
   if (picked.delete(itemId)) syncPicked();
   updateEmptyHint();
+  updateGroupLinks();
+  if (layoutMode === 'auto') scheduleAutoLayout(false);
+  else ensureFreeCanvasSize();
+}
+
+function hideSnapGuides() {
+  const vertical = document.getElementById('snap-guide-v');
+  const horizontal = document.getElementById('snap-guide-h');
+  if (vertical) vertical.style.display = 'none';
+  if (horizontal) horizontal.style.display = 'none';
+}
+
+function snapDragPosition(item, left, top) {
+  const GRID = 8;
+  const THRESHOLD = 6;
+  const canvasRect = canvas.getBoundingClientRect();
+  const width = item.offsetWidth;
+  const height = item.offsetHeight;
+  const xs = [0, canvas.clientWidth / 2, canvas.clientWidth];
+  const ys = [0, canvas.clientHeight / 2, canvas.clientHeight];
+  canvas.querySelectorAll('.math-item').forEach(function (other) {
+    if (other === item) return;
+    const rect = other.getBoundingClientRect();
+    const ox = rect.left - canvasRect.left;
+    const oy = rect.top - canvasRect.top;
+    xs.push(ox, ox + rect.width / 2, ox + rect.width);
+    ys.push(oy, oy + rect.height / 2, oy + rect.height);
+  });
+  let snappedLeft = Math.round(left / GRID) * GRID;
+  let snappedTop = Math.round(top / GRID) * GRID;
+  let guideX = null;
+  let guideY = null;
+  const xEdges = [left, left + width / 2, left + width];
+  let bestDx = THRESHOLD + 1;
+  for (let i = 0; i < xEdges.length; i += 1) {
+    for (let j = 0; j < xs.length; j += 1) {
+      const dx = xs[j] - xEdges[i];
+      if (Math.abs(dx) <= THRESHOLD && Math.abs(dx) < Math.abs(bestDx)) {
+        bestDx = dx;
+        guideX = xs[j];
+      }
+    }
+  }
+  if (guideX !== null) snappedLeft = left + bestDx;
+  const yEdges = [top, top + height / 2, top + height];
+  let bestDy = THRESHOLD + 1;
+  for (let i = 0; i < yEdges.length; i += 1) {
+    for (let j = 0; j < ys.length; j += 1) {
+      const dy = ys[j] - yEdges[i];
+      if (Math.abs(dy) <= THRESHOLD && Math.abs(dy) < Math.abs(bestDy)) {
+        bestDy = dy;
+        guideY = ys[j];
+      }
+    }
+  }
+  if (guideY !== null) snappedTop = top + bestDy;
+  const maxLeft = Math.max(0, canvas.clientWidth - width);
+  const maxTop = Math.max(0, canvas.clientHeight - height);
+  snappedLeft = Math.max(0, Math.min(snappedLeft, maxLeft));
+  snappedTop = Math.max(0, Math.min(snappedTop, maxTop));
+  return {
+    left: snappedLeft, top: snappedTop,
+    guideX: guideX, guideY: guideY, canvasRect: canvasRect
+  };
+}
+
+function showSnapGuides(snap) {
+  const vertical = document.getElementById('snap-guide-v');
+  const horizontal = document.getElementById('snap-guide-h');
+  if (!vertical || !horizontal) return;
+  if (snap.guideX !== null) {
+    vertical.style.display = 'block';
+    vertical.style.left = Math.round(snap.canvasRect.left + snap.guideX) + 'px';
+    vertical.style.top = Math.round(snap.canvasRect.top) + 'px';
+    vertical.style.height = Math.round(snap.canvasRect.height) + 'px';
+  } else {
+    vertical.style.display = 'none';
+  }
+  if (snap.guideY !== null) {
+    horizontal.style.display = 'block';
+    horizontal.style.top = Math.round(snap.canvasRect.top + snap.guideY) + 'px';
+    horizontal.style.left = Math.round(snap.canvasRect.left) + 'px';
+    horizontal.style.width = Math.round(snap.canvasRect.width) + 'px';
+  } else {
+    horizontal.style.display = 'none';
+  }
+}
+
+function pointInRect(x, y, rect) {
+  return x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom;
+}
+
+function groupHeaderAtPoint(clientX, clientY, excludeGroup) {
+  let found = null;
+  groupBoxMap.forEach(function (box, group) {
+    if (group === excludeGroup) return;
+    const rect = box.getBoundingClientRect();
+    const headerBottom = rect.top + GROUP_PAD_TOP + GROUP_HEADER_H + GROUP_HEADER_GAP;
+    if (clientX >= rect.left && clientX <= rect.right
+        && clientY >= rect.top && clientY <= headerBottom) {
+      found = group;
+    }
+  });
+  return found;
+}
+
+function requestGroupChange(itemId, group) {
+  if (window.bridge && window.bridge.setGroup) {
+    try { window.bridge.setGroup(itemId, group || ''); } catch (err) {}
+  }
+}
+
+function updatePinState(item, pinned, x, y) {
+  applyPinnedVisual(item, pinned);
+  if (pinned) {
+    item.style.left = x + 'px';
+    item.style.top = y + 'px';
+  }
+  if (window.bridge && window.bridge.setPinned) {
+    try {
+      window.bridge.setPinned(item.dataset.id, pinned ? x : 0, pinned ? y : 0, !!pinned);
+    } catch (err) {}
+  }
+  scheduleAutoLayout(false);
+}
+
+function togglePinned(itemId) {
+  const item = canvas.querySelector('.math-item[data-id="' + itemId + '"]');
+  if (!item || layoutMode !== 'auto') return;
+  if (isPinned(item)) {
+    updatePinState(item, false, 0, 0);
+  } else {
+    const x = parseFloat(item.style.left) || 0;
+    const y = parseFloat(item.style.top) || 0;
+    updatePinState(item, true, x, y);
+  }
+  scheduleAutoLayout(false);
+}
+
+function dragPairKey(dragged, other) {
+  const kindA = dragged.dataset.kind || 'expression';
+  const kindB = other.dataset.kind || 'expression';
+  const roleA = dragged.dataset.role || (kindA === 'expression' ? 'expression' : '');
+  const roleB = other.dataset.role || (kindB === 'expression' ? 'expression' : '');
+  if (kindA === 'point' && kindB === 'point') return 'point_pair';
+  if ((kindA === 'point' && roleB === 'line') || (kindB === 'point' && roleA === 'line')) {
+    return 'point_line';
+  }
+  if (kindA === 'equation' && kindB === 'equation') return 'system';
+  if (roleA === 'expression' && roleB === 'expression') return 'expression_pair';
+  return '';
+}
+
+function dragTargetEntry(item, entries, clientX, clientY) {
+  if (!entries.length) return null;
+  const atPointer = entries.find(function (entry) {
+    return pointInRect(clientX, clientY, entry.item.getBoundingClientRect());
+  });
+  if (atPointer) return atPointer;
+  const rect = item.getBoundingClientRect();
+  const centerX = rect.left + rect.width / 2;
+  const centerY = rect.top + rect.height / 2;
+  const atCenter = entries.find(function (entry) {
+    return pointInRect(centerX, centerY, entry.item.getBoundingClientRect());
+  });
+  if (atCenter) return atCenter;
+  return entries[0];
+}
+
+function hideDragHints() {
+  const layer = document.getElementById('drag-hints');
+  if (!layer) return;
+  layer.classList.remove('active');
+  layer.innerHTML = '';
+  dragHints = [];
+}
+
+function updateDragHints(item, clientX, clientY) {
+  if (!dragHints.length) return;
+  const rect = item.getBoundingClientRect();
+  const overlaps = [];
+  dragHints.forEach(function (entry) {
+    const box = entry.item.getBoundingClientRect();
+    entry.el.style.left = box.left + 'px';
+    entry.el.style.top = box.top + 'px';
+    entry.el.style.width = box.width + 'px';
+    entry.el.style.height = box.height + 'px';
+    entry.el.classList.remove('over');
+    const area = overlapArea(rect, box, 8);
+    if (area > 0) overlaps.push({item: entry.item, el: entry.el, area: area});
+  });
+  overlaps.sort(function (a, b) { return b.area - a.area; });
+  const target = dragTargetEntry(item, overlaps, clientX, clientY);
+  if (target) target.el.classList.add('over');
+}
+
+function showDragHints(item, clientX, clientY) {
+  const layer = document.getElementById('drag-hints');
+  if (!layer) return;
+  layer.innerHTML = '';
+  dragHints = [];
+  canvas.querySelectorAll('.math-item').forEach(function (other) {
+    if (other === item) return;
+    const compatible = !!dragPairKey(item, other);
+    const box = document.createElement('div');
+    box.className = 'drag-hint ' + (compatible ? 'ok' : 'no');
+    const label = document.createElement('span');
+    label.className = 'drag-hint-label';
+    label.textContent = compatible ? T.drag_ok : T.drag_no;
+    box.appendChild(label);
+    layer.appendChild(box);
+    dragHints.push({item: other, el: box});
+  });
+  layer.classList.add('active');
+  updateDragHints(item, clientX, clientY);
 }
 
 function startDrag(event) {
@@ -1647,6 +2573,7 @@ function startDrag(event) {
   if (!item) return;
   event.preventDefault();
   event.stopPropagation();
+  hideSnapGuides();
   dragState = {
     item: item,
     pointerId: event.pointerId,
@@ -1662,6 +2589,7 @@ function startDrag(event) {
   clearSelection(false);
   setHover(null);
   hideBadge();
+  showDragHints(item, event.clientX, event.clientY);
 }
 
 function moveDrag(event) {
@@ -1674,14 +2602,19 @@ function moveDrag(event) {
   let top = dragState.originTop + dy;
   left = Math.max(0, Math.min(left, canvas.clientWidth - item.offsetWidth));
   top = Math.max(0, Math.min(top, canvas.clientHeight - item.offsetHeight));
-  item.style.left = left + 'px';
-  item.style.top = top + 'px';
+  const snapped = snapDragPosition(item, left, top);
+  item.style.left = snapped.left + 'px';
+  item.style.top = snapped.top + 'px';
+  showSnapGuides(snapped);
+  updateDragHints(item, event.clientX, event.clientY);
 }
 
 function endDrag(event) {
   if (!dragState) return;
   const state = dragState;
   dragState = null;
+  hideDragHints();
+  hideSnapGuides();
   const item = state.item;
   item.classList.remove('dragging');
   item.style.zIndex = '';
@@ -1701,6 +2634,18 @@ function endDrag(event) {
       return;
     }
   }
+  if (layoutMode === 'auto') {
+    const headerGroup = groupHeaderAtPoint(
+      event.clientX, event.clientY, item.dataset.group || '');
+    if (headerGroup) {
+      if (isPinned(item)) updatePinState(item, false, 0, 0);
+      requestGroupChange(item.dataset.id, headerGroup);
+      item.style.left = state.originLeft + 'px';
+      item.style.top = state.originTop + 'px';
+      scheduleAutoLayout(false);
+      return;
+    }
+  }
   const rect = item.getBoundingClientRect();
   const overlaps = overlappingItems(rect, item, 8);
   if (overlaps.length > 0) {
@@ -1708,54 +2653,53 @@ function endDrag(event) {
     item.style.top = state.originTop + 'px';
     item.classList.add('collision');
     setTimeout(function () { item.classList.remove('collision'); }, 450);
-    const pointPair = overlaps.find(function (entry) {
-      return item.dataset.kind === 'point' && entry.item.dataset.kind === 'point';
-    });
-    if (pointPair && window.bridge && window.bridge.openPointPair) {
+    const target = dragTargetEntry(item, overlaps, event.clientX, event.clientY);
+    const pairKey = target ? dragPairKey(item, target.item) : '';
+    if (pairKey && window.bridge) {
+      const draggedId = item.dataset.id;
+      const targetId = target.item.dataset.id;
       try {
-        window.bridge.openPointPair(item.dataset.id, pointPair.item.dataset.id);
-      } catch (err) {}
-      return;
-    }
-    const lineKinds = ['equation', 'expression'];
-    const pointLine = overlaps.find(function (entry) {
-      return (item.dataset.kind === 'point' && lineKinds.indexOf(entry.item.dataset.kind) >= 0)
-        || (lineKinds.indexOf(item.dataset.kind) >= 0 && entry.item.dataset.kind === 'point');
-    });
-    if (pointLine && window.bridge && window.bridge.openPointLine) {
-      const pointId = item.dataset.kind === 'point' ? item.dataset.id : pointLine.item.dataset.id;
-      const lineId = item.dataset.kind === 'point' ? pointLine.item.dataset.id : item.dataset.id;
-      try { window.bridge.openPointLine(pointId, lineId); } catch (err) {}
-      return;
-    }
-    const equationPair = overlaps.find(function (entry) {
-      return item.dataset.kind === 'equation' && entry.item.dataset.kind === 'equation';
-    });
-    if (equationPair && window.bridge && window.bridge.openSystem) {
-      try {
-        window.bridge.openSystem(item.dataset.id, equationPair.item.dataset.id);
-      } catch (err) {}
-      return;
-    }
-    const expressionPair = overlaps.find(function (entry) {
-      return item.dataset.kind === 'expression' && entry.item.dataset.kind === 'expression';
-    });
-    if (expressionPair && window.bridge && window.bridge.openExpressionPair) {
-      try {
-        window.bridge.openExpressionPair(item.dataset.id, expressionPair.item.dataset.id);
+        if (pairKey === 'point_pair' && window.bridge.openPointPair) {
+          window.bridge.openPointPair(draggedId, targetId);
+        } else if (pairKey === 'point_line' && window.bridge.openPointLine) {
+          const pointId = item.dataset.kind === 'point' ? draggedId : targetId;
+          const lineId = item.dataset.kind === 'point' ? targetId : draggedId;
+          window.bridge.openPointLine(pointId, lineId);
+        } else if (pairKey === 'system' && window.bridge.openSystem) {
+          window.bridge.openSystem(draggedId, targetId);
+        } else if (pairKey === 'expression_pair' && window.bridge.openExpressionPair) {
+          window.bridge.openExpressionPair(draggedId, targetId);
+        }
       } catch (err) {}
     }
     return;
   }
-  if (window.bridge && window.bridge.moveItem) {
-    try {
-      window.bridge.moveItem(
-        item.dataset.id,
-        parseFloat(item.style.left) || 0,
-        parseFloat(item.style.top) || 0
-      );
-    } catch (err) {}
+  const dropX = parseFloat(item.style.left) || 0;
+  const dropY = parseFloat(item.style.top) || 0;
+  if (layoutMode === 'free') {
+    if (window.bridge && window.bridge.moveItem) {
+      try { window.bridge.moveItem(item.dataset.id, dropX, dropY); } catch (err) {}
+    }
+    ensureFreeCanvasSize();
+    return;
   }
+  const ownGroup = item.dataset.group || '';
+  const wasPinned = isPinned(item);
+  const ownBox = ownGroup ? groupBoxMap.get(ownGroup) : null;
+  const inOwnBox = ownBox
+    ? pointInRect(event.clientX, event.clientY, ownBox.getBoundingClientRect())
+    : false;
+  if (ownGroup && !inOwnBox && !wasPinned) {
+    requestGroupChange(item.dataset.id, '');
+  }
+  if (!wasPinned && ownGroup && inOwnBox) {
+    item.style.left = state.originLeft + 'px';
+    item.style.top = state.originTop + 'px';
+    scheduleAutoLayout(false);
+    return;
+  }
+  updatePinState(item, true, dropX, dropY);
+  scheduleAutoLayout(false);
 }
 
 document.addEventListener('click', function (event) {
@@ -1851,11 +2795,35 @@ function setFontSize(px) {
   const value = Math.max(24, Math.min(96, Number(px) || 42));
   canvas.style.fontSize = value + 'px';
   refreshHitAreas();
+  if (layoutMode === 'auto') scheduleAutoLayout(false);
+  else ensureFreeCanvasSize();
 }
+
+(function () {
+  const wrap = document.getElementById('canvas-wrap');
+  if (!wrap) return;
+  if (typeof ResizeObserver !== 'undefined') {
+    let lastWidth = wrap.clientWidth;
+    const observer = new ResizeObserver(function () {
+      const width = wrap.clientWidth;
+      if (width === lastWidth) return;
+      lastWidth = width;
+      if (layoutMode === 'auto') scheduleAutoLayout(false);
+      else ensureFreeCanvasSize();
+    });
+    observer.observe(wrap);
+  } else {
+    window.addEventListener('resize', function () {
+      if (layoutMode === 'auto') scheduleAutoLayout(false);
+      else ensureFreeCanvasSize();
+    });
+  }
+})();
 
 setupBridge();
 applyScrollbarTheme();
 updateEmptyHint();
+scheduleAutoLayout(false);
 let storageWidth = 260;
 
 function setStorageWidth(width) {
@@ -1867,6 +2835,8 @@ function setStorageWidth(width) {
   if (storage) storage.style.width = value + 'px';
   if (wrap) wrap.style.left = value + 'px';
   if (resizer) resizer.style.left = value + 'px';
+  if (layoutMode === 'auto') scheduleAutoLayout(false);
+  else ensureFreeCanvasSize();
 }
 
 (function () {
@@ -2054,6 +3024,37 @@ function openCardMenu(itemId, clientX, clientY, expanded) {
   }
   menu.appendChild(menuButton(item.classList.contains('collapsed') ? T.expand_card : T.collapse_card,
     function () { toggleCollapse(item); }));
+  if (layoutMode === 'auto') {
+    menu.appendChild(menuButton(isPinned(item) ? T.unpin : T.pin, function () {
+      togglePinned(itemId);
+    }));
+  }
+  const currentGroup = item.dataset.group || '';
+  if (currentGroup) {
+    menu.appendChild(menuButton(T.remove_group, function () {
+      requestGroupChange(itemId, '');
+      scheduleAutoLayout(false);
+    }));
+  }
+  const groups = [];
+  canvas.querySelectorAll('.math-item').forEach(function (other) {
+    const group = other.dataset.group || '';
+    if (group && group !== currentGroup && groups.indexOf(group) === -1) {
+      groups.push(group);
+    }
+  });
+  if (groups.length) {
+    menu.appendChild(menuHead(T.join_group));
+    groups.forEach(function (group) {
+      menu.appendChild(menuButton(
+        (T.join_group_item || '加入步骤组 {group}').replace('{group}', group),
+        function () {
+          if (isPinned(item)) updatePinState(item, false, 0, 0);
+          requestGroupChange(itemId, group);
+          scheduleAutoLayout(false);
+        }));
+    });
+  }
   menu.appendChild(menuButton(T.delete, function () {
     if (window.bridge && window.bridge.deleteItem) {
       try { window.bridge.deleteItem(itemId); } catch (err) {}
@@ -2068,8 +3069,47 @@ function openCardMenu(itemId, clientX, clientY, expanded) {
 document.addEventListener('click', hideCardMenu);
 document.addEventListener('scroll', hideCardMenu, true);
 document.addEventListener('keydown', function (event) {
-  if (event.key === 'Escape') hideCardMenu();
+  if (event.key === 'Escape') {
+    hideCardMenu();
+    if (focusedGroup) {
+      focusedGroup = null;
+      refreshGroupFocusClasses();
+      updateGroupLinks();
+    }
+  }
 });
+
+canvas.addEventListener('mouseover', function (event) {
+  const target = event.target;
+  const card = target && target.closest ? target.closest('.math-item') : null;
+  const box = target && target.closest ? target.closest('.group-box') : null;
+  let group = '';
+  if (card) group = card.dataset.group || '';
+  else if (box) group = box.dataset.group || '';
+  const next = group || null;
+  if (next === hoveredGroup) return;
+  hoveredGroup = next;
+  clearGroupHoverClasses();
+  if (hoveredGroup) {
+    canvas.querySelectorAll('.math-item').forEach(function (el) {
+      if ((el.dataset.group || '') === hoveredGroup) el.classList.add('group-hover');
+    });
+    const boxEl = groupBoxMap.get(hoveredGroup);
+    if (boxEl) boxEl.classList.add('group-hover');
+  }
+  updateGroupLinks();
+});
+
+canvas.addEventListener('mouseleave', function () {
+  if (!hoveredGroup) return;
+  hoveredGroup = null;
+  clearGroupHoverClasses();
+  updateGroupLinks();
+});
+
+setTimeout(function () {
+  window.ensureMathJax().catch(function () {});
+}, 300);
 
 </script>
 </body>
@@ -2099,6 +3139,7 @@ class SelectionBridge(QObject):
     factorRequested = Signal(str)
     storeRequested = Signal(str)
     storageAddRequested = Signal(int)
+    storageRemoveRequested = Signal(int)
     openAddRequested = Signal()
     storageWidthChanged = Signal(int)
     pointPairRequested = Signal(str, str)
@@ -2111,6 +3152,12 @@ class SelectionBridge(QObject):
     expressionPairRequested = Signal(str, str)
     pickedChanged = Signal(str)
     actionRequested = Signal(str, str)
+    pinRequested = Signal(str, float, float, bool)
+    groupRequested = Signal(str, str)
+
+    def __init__(self, window=None):
+        super().__init__(window)
+        self._window = window
 
     @Slot(str, str)
     def select(self, item_id: str, node_id: str) -> None:
@@ -2164,6 +3211,10 @@ class SelectionBridge(QObject):
     def addFromStorage(self, index: int) -> None:
         self.storageAddRequested.emit(index)
 
+    @Slot(int)
+    def removeFromStorage(self, index: int) -> None:
+        self.storageRemoveRequested.emit(index)
+
     @Slot()
     def openAdd(self) -> None:
         self.openAddRequested.emit()
@@ -2212,6 +3263,19 @@ class SelectionBridge(QObject):
     def runAction(self, key: str, ids: str) -> None:
         self.actionRequested.emit(key, ids)
 
+    @Slot(str)
+    def layoutItems(self, payload: str) -> None:
+        if self._window is not None:
+            self._window._on_layout_positions(payload)
+
+    @Slot(str, float, float, bool)
+    def setPinned(self, item_id: str, x: float, y: float, pinned: bool) -> None:
+        self.pinRequested.emit(item_id, float(x), float(y), bool(pinned))
+
+    @Slot(str, str)
+    def setGroup(self, item_id: str, group: str) -> None:
+        self.groupRequested.emit(item_id, group)
+
 
 DIALOG_PAGE = """<!DOCTYPE html>
 <html lang="@@LANG@@" class="@@BODY_CLASS@@" style="color-scheme: @@COLOR_SCHEME@@">
@@ -2222,7 +3286,7 @@ DIALOG_PAGE = """<!DOCTYPE html>
   svg: {fontCache: 'local'},
   startup: {typeset: false}
 };</script>
-<script src="../assets/mathjax/es5/tex-svg.js"></script>
+@@MATHJAX_LOADER@@
 <script src="qrc:///qtwebchannel/qwebchannel.js"></script>
 <style>
   @@THEME_CSS@@
@@ -2456,7 +3520,7 @@ function renderFormula(source, meta) {
   setHover(null);
   host.classList.remove('error');
   host.textContent = '$$' + source + '$$';
-  return MathJax.startup.promise
+  return window.ensureMathJax()
     .then(function () { return MathJax.typesetPromise([host]); })
     .then(function () { installHitAreas(); })
     .catch(function (err) {
@@ -2467,6 +3531,9 @@ function renderFormula(source, meta) {
 
 setupBridge();
 applyScrollbarTheme();
+setTimeout(function () {
+  window.ensureMathJax().catch(function () {});
+}, 300);
 </script>
 </body>
 </html>
@@ -2510,6 +3577,9 @@ class ExpressionDialog(QDialog):
         self.node_info: dict = {}
         self.selected_node = None
         self.operation = None
+        self._loaded = False
+        self._theme = _normalize_theme()
+        self._lang = _page_language()
 
         self.setWindowTitle(_t("重叠的表达式"))
         self.resize(980, 580)
@@ -2522,8 +3592,14 @@ class ExpressionDialog(QDialog):
         body = QHBoxLayout()
         body.setSpacing(10)
 
-        self.view = QWebEngineView(self)
-        self.view.setContextMenuPolicy(Qt.NoContextMenu)
+        english = self._lang == "en"
+        loading_title = "Preparing formula view…" if english else "正在准备公式视图…"
+        loading_hint = ("Rendering expression nodes…" if english
+                        else "正在渲染表达式节点…")
+        self.view = create_webview(
+            self, title=loading_title, hint=loading_hint, reveal_delay_ms=450
+        )
+        self.view.set_context_menu_enabled(False)
         body.addWidget(self.view, 1)
 
         panel = QWidget(self)
@@ -2583,8 +3659,7 @@ class ExpressionDialog(QDialog):
         box.rejected.connect(self.reject)
         main.addWidget(box)
 
-        self.setStyleSheet(_qss(
-            """
+        self._style = """
             QLabel#panelTitle {font-size: 14px; font-weight: 600; color: @ink@;}
             QLabel#panelInfo {color: @ink@; font-size: 12px;}
             QLabel#panelHint {color: @hint-ink@; font-size: 11px;}
@@ -2600,15 +3675,59 @@ class ExpressionDialog(QDialog):
             }
             QPushButton#op:disabled {color: @op-disabled@; background: @bg@;}
             """
-        ))
+        self.setStyleSheet(_qss(self._style, self._theme))
 
         self._bridge = DialogBridge(self)
         self._bridge.selected.connect(self._on_selected)
-        self._channel = QWebChannel(self.view.page())
-        self._channel.registerObject("bridge", self._bridge)
-        self.view.page().setWebChannel(self._channel)
-        self.view.loadFinished.connect(self._on_loaded)
-        self.view.setHtml(page_html(DIALOG_PAGE), QUrl.fromLocalFile(str(BASE_DIR) + "/"))
+        self.view.set_bridge(self._bridge, "bridge")
+        self.view.load_finished.connect(self._on_loaded)
+        self.view.load_html(page_html(DIALOG_PAGE, self._theme), QUrl.fromLocalFile(str(BASE_DIR) + "/"))
+
+    def done(self, result: int) -> None:
+        self.setResult(result)
+        self.hide()
+        if result == QDialog.DialogCode.Accepted:
+            self.accepted.emit()
+        else:
+            self.rejected.emit()
+        self.finished.emit(result)
+
+    def prepare(self, tree, source):
+        self.tree = tree.copy()
+        self.source = source.copy()
+        self.result_tree = None
+        self.node_map = {}
+        self.node_info = {}
+        self.selected_node = None
+        self.setResult(0)
+        self.selection_label.setText(_t("在左侧点击选择节点"))
+        self.ops_box.setVisible(False)
+        self._set_buttons_enabled(False, False)
+        self._reset_operation()
+        source_text = str(self.source)
+        if len(source_text) > 48:
+            source_text = source_text[:45] + "..."
+        self.source_label.setText(
+            _t("拖拽节点：") + type(self.source).__name__ + "\n" + source_text)
+        if self._loaded:
+            self._render_current()
+
+    def set_theme(self, theme):
+        self._theme = _normalize_theme(theme)
+        self.setStyleSheet(_qss(self._style, self._theme))
+        if self._loaded:
+            self.view.runJavaScript("setTheme(" + json.dumps(self._theme) + ")")
+
+    def _render_current(self):
+        printer = LatexPrinter(colorize=True, id_prefix="dlg__")
+        colored = printer.doprint(self.tree)
+        self.node_map = printer.node_map
+        self.node_info = printer.node_info
+        script = (
+            "renderFormula(" + json.dumps(colored) + ", "
+            + json.dumps(printer.node_info, ensure_ascii=False) + ")"
+        )
+        self.view.runJavaScript(script)
 
     def _add_operation(self, layout, key: str, label: str) -> None:
         button = QPushButton(label)
@@ -2625,15 +3744,8 @@ class ExpressionDialog(QDialog):
     def _on_loaded(self, ok: bool) -> None:
         if not ok:
             return
-        printer = LatexPrinter(colorize=True, id_prefix="dlg__")
-        colored = printer.doprint(self.tree)
-        self.node_map = printer.node_map
-        self.node_info = printer.node_info
-        script = (
-            "renderFormula(" + json.dumps(colored) + ", "
-            + json.dumps(printer.node_info, ensure_ascii=False) + ")"
-        )
-        self.view.page().runJavaScript(script)
+        self._loaded = True
+        self._render_current()
 
     def _on_selected(self, node_id: str) -> None:
         if not node_id:
@@ -3642,7 +4754,8 @@ def _check_curve_equation(equation, type_name, variant) -> None:
         if conic.p is None or sympy.simplify(conic.p) == 0:
             raise ValueError(_t("p 不能为 0，否则曲线退化成一条直线"))
         expected = PARABOLA_OPENINGS.get(variant)
-        if expected is not None:
+        parameter = sympy.simplify(conic.p)
+        if expected is not None and parameter.is_number and parameter.is_real is not False:
             try:
                 opening = conic.focal_elements()["opening"]
             except Exception:
@@ -4556,6 +5669,14 @@ class GeometryDialog(QDialog):
         super().accept()
 
 
+def _state_layout_mode(state) -> str:
+    if not isinstance(state, dict):
+        return "free"
+    if "layout_mode" not in state:
+        return "free"
+    return "free" if str(state.get("layout_mode") or "").strip().lower() == "free" else "auto"
+
+
 class MainWindow(QMainWindow):
     SELECTION_HINT = QT_TRANSLATE_NOOP(
         "expr_calculator",
@@ -4572,6 +5693,8 @@ class MainWindow(QMainWindow):
         self._node_ids: dict = {}
         self._next_item_id = 1
         self._dialog = None
+        self._dialog_item = None
+        self._expr_dialog = None
         self._transform_dialog = None
         self._system_dialog = None
         self._equation_dialog = None
@@ -4580,6 +5703,8 @@ class MainWindow(QMainWindow):
         self._tool_dialog = None
         self._add_dialog = None
         self._group_item_ids: set = set()
+        self._pinned: set = set()
+        self._layout_mode = "auto"
         self._picked: list = []
         self._role_cache: dict = {}
         self._items_revision = 0
@@ -4604,7 +5729,7 @@ class MainWindow(QMainWindow):
         self._pending_state = None
         self.theme = _normalize_theme()
         self._build_ui()
-        self.view.loadFinished.connect(self._on_page_loaded)
+        self.view.load_finished.connect(self._on_page_loaded)
 
     def _build_ui(self) -> None:
         central = QWidget(self)
@@ -4631,7 +5756,13 @@ class MainWindow(QMainWindow):
         self.clear_button.setCursor(Qt.PointingHandCursor)
         self.clear_button.clicked.connect(self._clear_computation_area)
 
-        self.view = QWebEngineView()
+        english = _page_language() == "en"
+        loading_title = "Loading geometry canvas…" if english else "正在加载解几画布…"
+        loading_hint = ("First launch may take a few seconds; later opens are faster."
+                        if english else "首次打开需要几秒，之后会更快")
+        self.view = create_webview(
+            title=loading_title, hint=loading_hint, reveal_delay_ms=180
+        )
         self.view.setMinimumHeight(360)
 
         self.toolbox_panel = self._build_toolbox_panel()
@@ -4715,6 +5846,7 @@ class MainWindow(QMainWindow):
         self._bridge.factorRequested.connect(self._on_factor_item)
         self._bridge.storeRequested.connect(self._store_card)
         self._bridge.storageAddRequested.connect(self._add_from_storage)
+        self._bridge.storageRemoveRequested.connect(self._remove_from_storage)
         self._bridge.openAddRequested.connect(self._on_add_dialog)
         self._bridge.storageWidthChanged.connect(self._set_storage_width)
         self._bridge.pointPairRequested.connect(self._on_point_pair)
@@ -4727,10 +5859,10 @@ class MainWindow(QMainWindow):
         self._bridge.expressionPairRequested.connect(self._on_expression_pair)
         self._bridge.pickedChanged.connect(self._on_picked)
         self._bridge.actionRequested.connect(self._run_action)
-        self._channel = QWebChannel(self.view.page())
-        self._channel.registerObject("bridge", self._bridge)
-        self.view.page().setWebChannel(self._channel)
-        self.view.setHtml(page_html(PAGE, self.theme), QUrl.fromLocalFile(str(BASE_DIR) + "/"))
+        self._bridge.pinRequested.connect(self._on_pin_requested)
+        self._bridge.groupRequested.connect(self._on_group_changed)
+        self.view.set_bridge(self._bridge, "bridge")
+        self.view.load_html(page_html(PAGE, self.theme), QUrl.fromLocalFile(str(BASE_DIR) + "/"))
 
         self._shortcuts = []
         for sequence, slot in (
@@ -4744,6 +5876,7 @@ class MainWindow(QMainWindow):
             self._shortcuts.append(shortcut)
 
         _wire_line_edits(self, self)
+        self._refresh_layout_mode_ui()
         self.selection_label.setText(_t(self.SELECTION_HINT))
         if not MATHJAX_FILE.exists():
             self.status_label.setText(_t("未找到 MathJax 文件：{path}").format(path=MATHJAX_FILE))
@@ -4798,9 +5931,21 @@ class MainWindow(QMainWindow):
         font_row.addWidget(self.font_label)
         font_row.addWidget(self.font_slider, 1)
         panel_layout.addLayout(font_row)
+        self.layout_mode_button = QPushButton(_t("布局：自动排布"))
+        self.layout_mode_button.setObjectName("history")
+        self.layout_mode_button.setFixedHeight(26)
+        self.layout_mode_button.setCursor(Qt.PointingHandCursor)
+        self.layout_mode_button.clicked.connect(self._toggle_layout_mode)
+        panel_layout.addWidget(self.layout_mode_button)
+        self.auto_layout_button = QPushButton(_t("自动排布"))
+        self.auto_layout_button.setObjectName("history")
+        self.auto_layout_button.setFixedHeight(26)
+        self.auto_layout_button.setCursor(Qt.PointingHandCursor)
+        self.auto_layout_button.clicked.connect(self._on_auto_layout)
+        panel_layout.addWidget(self.auto_layout_button)
         for button in (self.undo_button, self.redo_button, self.clear_button):
             panel_layout.addWidget(button)
-        self.arrange_button = QPushButton(_t("整理画布（折叠中间步骤）"))
+        self.arrange_button = QPushButton(_t("折叠中间步骤"))
         self.arrange_button.setObjectName("history")
         self.arrange_button.setFixedHeight(26)
         self.arrange_button.setCursor(Qt.PointingHandCursor)
@@ -4852,6 +5997,7 @@ class MainWindow(QMainWindow):
             "group": group,
             "color": self._group_color(group),
             "origin": self._origin_text(item_id),
+            "sources": list(self._sources.get(item_id, [])),
         }
 
     def _apply_item_meta(self, item_ids) -> None:
@@ -4863,8 +6009,9 @@ class MainWindow(QMainWindow):
                 payload["ref"]) + ", " + json.dumps(payload["group"]) + ", " + json.dumps(
                 payload["color"]) + ", " + json.dumps(
                 payload["origin"], ensure_ascii=False) + ", " + str(
-                len(self._group_members(item_id))) + ")"
-            self.view.page().runJavaScript(script)
+                len(self._group_members(item_id))) + ", " + json.dumps(
+                payload["sources"]) + ")"
+            self.view.runJavaScript(script)
 
     def _merge_groups(self, group: str, other: str) -> None:
         for item_id, value in list(self._groups.items()):
@@ -4880,6 +6027,8 @@ class MainWindow(QMainWindow):
         if not group:
             group = "g{}".format(self._group_seq)
             self._group_seq += 1
+        before_groups = {item.item_id: self._groups.get(item.item_id, "")
+                         for item in self._items}
         for other in groups - {group}:
             self._merge_groups(group, other)
         for item_id in list(item_ids) + sources:
@@ -4887,7 +6036,9 @@ class MainWindow(QMainWindow):
         for item_id in item_ids:
             self._sources[item_id] = list(sources)
             self._methods[item_id] = method
-        self._apply_item_meta(list(item_ids) + sources)
+        changed = [item_id for item_id, old_group in before_groups.items()
+                   if self._groups.get(item_id, "") != old_group]
+        self._apply_item_meta(list(item_ids) + sources + changed)
         self._refresh_workflow()
 
     def _set_storage_width(self, width: int) -> None:
@@ -4896,13 +6047,13 @@ class MainWindow(QMainWindow):
     def _send_storage_width(self) -> None:
         if not self._page_loaded:
             return
-        self.view.page().runJavaScript(
+        self.view.runJavaScript(
             "setStorageWidth(" + json.dumps(self._storage_width) + ")")
 
     def _send_storage(self) -> None:
         if not self._page_loaded:
             return
-        self.view.page().runJavaScript(
+        self.view.runJavaScript(
             "setStorage(" + json.dumps(self._stored, ensure_ascii=False) + ")")
 
     def _store_card(self, item_id: str) -> None:
@@ -4934,6 +6085,13 @@ class MainWindow(QMainWindow):
             return
         self._add_item(tree)
         self.status_label.setText(_t("已从存储区加入计算区"))
+
+    def _remove_from_storage(self, index: int) -> None:
+        if index < 0 or index >= len(self._stored):
+            return
+        self._stored.pop(index)
+        self._send_storage()
+        self.status_label.setText(_t("已从存储区删除"))
 
     def _item_payload(self, item: CanvasItem):
         printer = LatexPrinter(colorize=True, id_prefix=item.item_id + "__")
@@ -5087,7 +6245,7 @@ class MainWindow(QMainWindow):
                 json.dumps(self._card_caption(item), ensure_ascii=False),
                 json.dumps(self._card_actions(item), ensure_ascii=False)))
         if parts:
-            self.view.page().runJavaScript("".join(parts))
+            self.view.runJavaScript("".join(parts))
 
     def _selection_actions(self, item_ids) -> list:
         items = [self._find_item(item_id) for item_id in item_ids]
@@ -5205,7 +6363,7 @@ class MainWindow(QMainWindow):
         self._refresh_selection_panel()
         actions = self._selection_actions(self._picked) if len(self._picked) > 1 else []
         script = "setSelection(" + json.dumps(actions, ensure_ascii=False) + ")"
-        self.view.page().runJavaScript(script)
+        self.view.runJavaScript(script)
 
     def _split_point_line(self, item_ids):
         point_id = ""
@@ -5232,7 +6390,7 @@ class MainWindow(QMainWindow):
             self._collapsed.add(item_id)
         else:
             self._collapsed.discard(item_id)
-        self.view.page().runJavaScript("setCollapsedById({}, {});".format(
+        self.view.runJavaScript("setCollapsedById({}, {});".format(
             json.dumps(item_id), "true" if collapsed else "false"))
 
     def _fold_targets(self, members) -> list:
@@ -5259,6 +6417,90 @@ class MainWindow(QMainWindow):
         self.status_label.setText(
             _t("已折叠 {count} 张中间步骤卡").format(count=len(targets)) if collapse
             else _t("已展开 {count} 张卡").format(count=len(targets)))
+
+    def _refresh_layout_mode_ui(self) -> None:
+        if not hasattr(self, "layout_mode_button"):
+            return
+        auto = getattr(self, "_layout_mode", "auto") != "free"
+        self.layout_mode_button.setText(
+            _t("布局：自动排布") if auto else _t("布局：自由定位"))
+        self.layout_mode_button.setToolTip(_t("点击切换自动排布 / 自由定位"))
+        self.auto_layout_button.setText(_t("自动排布"))
+        self.arrange_button.setText(_t("折叠中间步骤"))
+
+    def _write_layout_mode(self, mode) -> None:
+        self._layout_mode = "free" if mode == "free" else "auto"
+        self._refresh_layout_mode_ui()
+        if self._page_loaded:
+            self.view.runJavaScript(
+                "setLayoutMode(" + json.dumps(self._layout_mode) + ")")
+
+    def _set_layout_mode(self, mode, announce=True) -> None:
+        target = "free" if mode == "free" else "auto"
+        changed = target != getattr(self, "_layout_mode", "auto")
+        self._write_layout_mode(target)
+        if announce:
+            self.status_label.setText(
+                _t("已切换到自动排布") if target == "auto"
+                else _t("已切换到自由定位"))
+        if not changed and target == "auto" and self._page_loaded:
+            self.view.runJavaScript("refreshAutoLayout()")
+
+    def _toggle_layout_mode(self) -> None:
+        self._set_layout_mode(
+            "free" if getattr(self, "_layout_mode", "auto") == "auto" else "auto")
+
+    def _on_auto_layout(self) -> None:
+        was_free = getattr(self, "_layout_mode", "auto") == "free"
+        if was_free:
+            self._write_layout_mode("auto")
+        elif self._page_loaded:
+            self.view.runJavaScript("refreshAutoLayout()")
+        self.status_label.setText(_t("已自动排布"))
+
+    def _on_pin_requested(self, item_id: str, x: float, y: float, pinned: bool) -> None:
+        item = self._find_item(item_id)
+        if item is None:
+            return
+        if pinned:
+            self._pinned.add(item_id)
+            item.x = float(x)
+            item.y = float(y)
+            self.status_label.setText(_t("已固定位置"))
+        else:
+            self._pinned.discard(item_id)
+            self.status_label.setText(_t("已取消固定"))
+        if (self._history
+                and self._history_index < len(self._history)
+                and self._snapshot() != self._history[self._history_index]):
+            self._push_history()
+
+    def _on_group_changed(self, item_id: str, group: str) -> None:
+        item = self._find_item(item_id)
+        if item is None:
+            return
+        new_group = str(group or "")
+        old_group = self._groups.get(item_id, "")
+        if old_group == new_group:
+            return
+        if new_group and new_group not in set(self._groups.values()):
+            return
+        if new_group:
+            self._groups[item_id] = new_group
+        else:
+            self._groups.pop(item_id, None)
+        affected = {item_id}
+        for other in self._items:
+            member_group = self._groups.get(other.item_id, "")
+            if member_group and member_group in (old_group, new_group):
+                affected.add(other.item_id)
+        self._apply_item_meta(affected)
+        self._push_history()
+        if new_group:
+            self.status_label.setText(
+                _t("已加入步骤组 {group}").format(group=new_group))
+        else:
+            self.status_label.setText(_t("已移出步骤组"))
 
     def _arrange_groups(self) -> None:
         groups = {}
@@ -5485,7 +6727,7 @@ class MainWindow(QMainWindow):
         self.process_view.update_graph(nodes, edges)
 
     def _clear_selection(self) -> None:
-        self.view.page().runJavaScript("clearSelection(false)")
+        self.view.runJavaScript("clearSelection(false)")
         self.selection_label.setText(_t(self.SELECTION_HINT))
         self._update_properties(None)
 
@@ -5567,6 +6809,8 @@ class MainWindow(QMainWindow):
             item_check = checks[index] if checks and index < len(checks) else None
             item_ids.append(self._add_item(tree, title=title, guards=item_guards,
                                            check=item_check))
+        if item_ids:
+            self._group_item_ids.update(item_ids)
         self._assign_origin(item_ids, sources, method)
         self.status_label.setText(
             _t("已添加 {count} 张卡片").format(count=len(item_ids)))
@@ -5689,7 +6933,7 @@ class MainWindow(QMainWindow):
         item = self._find_item(item_id)
         if item is None:
             return
-        self.view.page().runJavaScript("selectCardById(" + json.dumps(item_id) + ")")
+        self.view.runJavaScript("selectCardById(" + json.dumps(item_id) + ")")
         label = self._titles.get(item_id) or item_id
         self.selection_label.setText(_t("已选中卡片：<b>{label}</b>").format(label=html_lib.escape(label)))
         self._update_properties(item)
@@ -5787,6 +7031,7 @@ class MainWindow(QMainWindow):
             "plain": str(item.tree),
             "meta": info,
             "kind": self._item_kind(item),
+            "role": self._role_of(item),
             "note": item.note,
             "title": title,
             "collapsed": item_id in self._collapsed,
@@ -5799,12 +7044,14 @@ class MainWindow(QMainWindow):
             "guards": self._guards.get(item_id, []),
             "check": self._check_text(item_id),
             "group_size": len(self._group_members(item_id)),
+            "sources": list(self._sources.get(item_id, [])),
+            "pinned": item_id in self._pinned,
         }
         if x is not None and y is not None:
             payload["x"] = float(x)
             payload["y"] = float(y)
         script = "addItem(" + json.dumps(payload, ensure_ascii=False) + ")"
-        self.view.page().runJavaScript(script)
+        self.view.runJavaScript(script)
         self._bump_items()
         self._refresh_card_actions(skip=item_id)
         self._refresh_selection_panel()
@@ -5823,6 +7070,47 @@ class MainWindow(QMainWindow):
                 self._push_history()
             return
         self._push_history()
+
+    def _on_layout_positions(self, payload: str) -> None:
+        try:
+            data = json.loads(payload)
+        except Exception:
+            return
+        if isinstance(data, dict):
+            entries = data.get("items") or []
+            commit = bool(data.get("commit"))
+        else:
+            entries = data
+            commit = False
+        if not isinstance(entries, list):
+            return
+        touched = []
+        for entry in entries:
+            if not isinstance(entry, dict):
+                continue
+            item = self._find_item(str(entry.get("id", "")))
+            if item is None:
+                continue
+            try:
+                x = float(entry.get("x"))
+                y = float(entry.get("y"))
+            except (TypeError, ValueError):
+                continue
+            touched.append(item.item_id)
+            if abs(item.x - x) > 0.01 or abs(item.y - y) > 0.01:
+                item.x = x
+                item.y = y
+        if not commit:
+            return
+        for item_id in touched:
+            self._group_item_ids.discard(item_id)
+        if self._group_item_ids:
+            return
+        if not self._history or self._history_index >= len(self._history):
+            self._push_history()
+            return
+        if self._snapshot() != self._history[self._history_index]:
+            self._push_history()
 
     def _on_transform(self, item_id: str, node_id: str) -> None:
         item = self._find_item(item_id)
@@ -5872,13 +7160,14 @@ class MainWindow(QMainWindow):
         self._item_infos.pop(item_id, None)
         self._item_maps.pop(item_id, None)
         self._group_item_ids.discard(item_id)
+        self._pinned.discard(item_id)
         self._collapsed.discard(item_id)
         self._titles.pop(item_id, None)
         self._groups.pop(item_id, None)
         self._sources.pop(item_id, None)
         self._guards.pop(item_id, None)
         self._checks.pop(item_id, None)
-        self.view.page().runJavaScript("removeItem(" + json.dumps(item_id) + ")")
+        self.view.runJavaScript("removeItem(" + json.dumps(item_id) + ")")
         self._clear_selection()
         self._bump_items()
         self._refresh_card_actions()
@@ -6071,11 +7360,39 @@ class MainWindow(QMainWindow):
         source = self._item_maps.get(source_id, {}).get(node_id)
         if item is None or source is None:
             return
-        dialog = ExpressionDialog(item.tree, source, self)
-        dialog.accepted.connect(partial(self._apply_dialog_result, item, dialog))
-        dialog.finished.connect(self._clear_dialog)
+        if self._dialog is not None:
+            return
+        dialog = self._expr_dialog
+        if dialog is not None and (
+            dialog._lang != _page_language()
+            or getattr(dialog.view, "_failure_emitted", False)
+        ):
+            dialog.close()
+            dialog.deleteLater()
+            dialog = None
+            self._expr_dialog = None
+        if dialog is None:
+            dialog = ExpressionDialog(item.tree, source, self)
+            dialog.finished.connect(self._on_expr_dialog_finished)
+            self._expr_dialog = dialog
+        else:
+            dialog.set_theme(_normalize_theme())
+            dialog.prepare(item.tree, source)
         self._dialog = dialog
+        self._dialog_item = item
         dialog.open()
+
+    def _on_expr_dialog_finished(self, result: int = 0) -> None:
+        dialog = self._dialog
+        item = self._dialog_item
+        self._dialog = None
+        self._dialog_item = None
+        if (
+            dialog is not None
+            and item is not None
+            and result == QDialog.DialogCode.Accepted
+        ):
+            self._apply_dialog_result(item, dialog)
 
     def _apply_dialog_result(self, item, dialog) -> None:
         if dialog.result_tree is None:
@@ -6087,6 +7404,7 @@ class MainWindow(QMainWindow):
 
     def _clear_dialog(self, *_args) -> None:
         self._dialog = None
+        self._dialog_item = None
 
     def _on_moved(self, item_id: str, x: float, y: float) -> None:
         item = self._find_item(item_id)
@@ -6137,9 +7455,10 @@ class MainWindow(QMainWindow):
             + json.dumps(select_id) + ", "
             + json.dumps(self._item_kind(item)) + ", "
             + json.dumps(item.note, ensure_ascii=False) + ", "
-            + json.dumps(str(item.tree)) + ")"
+            + json.dumps(str(item.tree)) + ", "
+            + json.dumps(self._role_of(item)) + ")"
         )
-        self.view.page().runJavaScript(script)
+        self.view.runJavaScript(script)
         self._refresh_card_actions()
         self._refresh_selection_panel()
         if select_id:
@@ -6267,8 +7586,10 @@ class MainWindow(QMainWindow):
                          for (item_id, _tree, _x, _y, _note, _title, _c, _g, sources, _m) in snapshot
                          if sources}
         self._methods = {item_id: method
-                         for (item_id, _tree, _x, _y, _note, _title, _c, _g, _s, method) in snapshot
-                         if method}
+                        for (item_id, _tree, _x, _y, _note, _title, _c, _g, _s, method) in snapshot
+                        if method}
+        self._pinned = {item_id for item_id in self._pinned
+                        if any(entry[0] == item_id for entry in snapshot)}
         self._render_all_items()
         self._clear_selection()
         self._update_count()
@@ -6295,10 +7616,11 @@ class MainWindow(QMainWindow):
         self._sources = {}
         self._methods = {}
         self._collapsed = set()
+        self._pinned = set()
         self._group_item_ids = set()
         self._range_cache = {}
         self._clear_selection()
-        self.view.page().runJavaScript("clearCanvas()")
+        self.view.runJavaScript("clearCanvas()")
         self._update_count()
         self._push_history()
         self.status_label.setText(_t("已清空计算区"))
@@ -6329,6 +7651,7 @@ class MainWindow(QMainWindow):
                 "plain": str(item.tree),
                 "meta": info,
                 "kind": self._item_kind(item),
+                "role": self._role_of(item),
                 "note": item.note,
                 "title": self._titles.get(item.item_id, ""),
                 "x": item.x,
@@ -6342,9 +7665,11 @@ class MainWindow(QMainWindow):
                 "actions": self._card_actions(item),
                 "guards": self._guards.get(item.item_id, []),
                 "check": self._check_text(item.item_id),
+                "sources": list(self._sources.get(item.item_id, [])),
+                "pinned": item.item_id in self._pinned,
             })
         script = "setCanvas(" + json.dumps(payload, ensure_ascii=False) + ")"
-        self.view.page().runJavaScript(script)
+        self.view.runJavaScript(script)
         self._picked = []
         self._refresh_selection_panel()
 
@@ -6365,6 +7690,7 @@ class MainWindow(QMainWindow):
                 "origin": self._origin_text(item.item_id),
                 "guards": list(self._guards.get(item.item_id, [])),
                 "check": self._checks.get(item.item_id),
+                "pinned": item.item_id in self._pinned,
             })
         return {"items": items, "next_id": self._next_item_id,
                 "groups": dict(self._groups), "sources": dict(self._sources),
@@ -6373,6 +7699,7 @@ class MainWindow(QMainWindow):
                 "storage": [dict(entry) for entry in self._stored],
                 "storage_width": self._storage_width,
                 "font_size": self.font_size,
+                "layout_mode": self._layout_mode,
                 "bottom_sizes": list(self.vertical_splitter.sizes()),
                 "toolbox_sizes": list(self.splitter.sizes())}
 
@@ -6395,6 +7722,7 @@ class MainWindow(QMainWindow):
         self._groups = {}
         self._sources = {}
         self._group_seq = 1
+        self._pinned = set()
         self._next_item_id = 1
         skipped = 0
         entries = state.get("items", [])
@@ -6433,6 +7761,8 @@ class MainWindow(QMainWindow):
                 self._guards[item_id] = [str(item) for item in saved_guards]
             if isinstance(entry.get("check"), bool):
                 self._checks[item_id] = entry.get("check")
+            if entry.get("pinned"):
+                self._pinned.add(item_id)
             digits = item_id[1:] if item_id.startswith("c") else item_id
             if digits.isdigit():
                 self._next_item_id = max(self._next_item_id, int(digits) + 1)
@@ -6479,6 +7809,10 @@ class MainWindow(QMainWindow):
         font_size = max(self.font_slider.minimum(), min(self.font_slider.maximum(), font_size))
         if font_size != self.font_size:
             self.font_slider.setValue(font_size)
+        self._layout_mode = _state_layout_mode(state)
+        self._refresh_layout_mode_ui()
+        self.view.runJavaScript(
+            "setLayoutMode(" + json.dumps(self._layout_mode) + ")")
         self._render_all_items()
         self._update_count()
         self._send_storage_width()
@@ -6490,15 +7824,17 @@ class MainWindow(QMainWindow):
     def _set_font_size(self, value: int) -> None:
         self.font_size = int(value)
         if self._page_loaded:
-            self.view.page().runJavaScript("setFontSize({})".format(self.font_size))
+            self.view.runJavaScript("setFontSize({})".format(self.font_size))
 
     def _on_page_loaded(self, ok: bool) -> None:
         if not ok:
             self.status_label.setText(_t("页面加载失败，请检查 ../assets/mathjax/es5/tex-svg.js 是否存在。"))
             return
         self._page_loaded = True
-        self.view.page().runJavaScript("setFontSize({})".format(self.font_size))
-        self.view.page().runJavaScript("setTheme(" + json.dumps(self.theme) + ")")
+        self.view.runJavaScript("setFontSize({})".format(self.font_size))
+        self.view.runJavaScript("setTheme(" + json.dumps(self.theme) + ")")
+        self.view.runJavaScript(
+            "setLayoutMode(" + json.dumps(getattr(self, "_layout_mode", "auto")) + ")")
         self._picked = []
         self._refresh_selection_panel()
         if self._pending_state is not None:
@@ -6517,7 +7853,7 @@ class MainWindow(QMainWindow):
         self.setStyleSheet(_qss(_QSS, self.theme))
         self._update_properties(getattr(self, "_properties_source", None))
         if self._page_loaded:
-            self.view.page().runJavaScript(
+            self.view.runJavaScript(
                 "setTheme(" + json.dumps(self.theme) + ")"
             )
 
@@ -6528,7 +7864,9 @@ class MainWindow(QMainWindow):
         self.actions_title.setText(_t("画布"))
         self.undo_button.setText(_t("撤销"))
         self.clear_button.setText(_t("清空计算区"))
-        self.arrange_button.setText(_t("整理画布（折叠中间步骤）"))
+        self.auto_layout_button.setText(_t("自动排布"))
+        self.arrange_button.setText(_t("折叠中间步骤"))
+        self._refresh_layout_mode_ui()
         self.catalog_button.setText(_t("全部操作（Ctrl+K）"))
         self.redo_button.setText(_t("重做"))
         self.properties_title.setText(_t("属性"))
@@ -6549,7 +7887,7 @@ class MainWindow(QMainWindow):
                 action = getattr(edit, attr, None)
                 if action is not None:
                     action.setText(_t(key))
-        self.view.setHtml(page_html(PAGE, self.theme), QUrl.fromLocalFile(str(BASE_DIR) + "/"))
+        self.view.load_html(page_html(PAGE, self.theme), QUrl.fromLocalFile(str(BASE_DIR) + "/"))
 
 
 def main() -> int:

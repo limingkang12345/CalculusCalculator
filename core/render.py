@@ -1,5 +1,5 @@
-import matplotlib
-matplotlib.use('Agg')  # 非交互式后端，避免首次渲染时与 PySide6 冲突导致闪退
+import os
+os.environ['MPLBACKEND'] = 'Agg'   # 强制使用 Agg 后端，避免动态加载其他后端
 
 from PySide6.QtWidgets import QGraphicsView, QGraphicsScene
 from PySide6.QtSvg import QSvgRenderer
@@ -7,11 +7,7 @@ from PySide6.QtSvgWidgets import QGraphicsSvgItem
 from PySide6.QtGui import QColor, QPainter
 from PySide6.QtCore import QByteArray, Qt
 from io import BytesIO
-import matplotlib.pyplot as plt
-from sympy import latex
-import os
 import weakref
-os.environ['MPLBACKEND'] = 'Agg'   # 强制使用 Agg 后端，避免动态加载其他后端
 
 # 缓存每个 QGraphicsView 的渲染参数及必需对象，用于主题切换后刷新
 # value: (func_name, latex_str, QSvgRenderer)
@@ -77,6 +73,10 @@ def setGraphicsView(n, l, g):
         l: LaTeX 表达式字符串
         g: 目标 QGraphicsView
     """
+    import matplotlib
+    import matplotlib.pyplot as plt
+    matplotlib.use('Agg')  # 非交互式后端，避免首次渲染时与 PySide6 冲突导致闪退
+
     # 确定当前主题颜色
     text_color = "black"
     p = g.parentWidget()

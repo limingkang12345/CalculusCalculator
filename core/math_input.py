@@ -1,7 +1,8 @@
 import json
 from PySide6.QtWidgets import QDialog, QVBoxLayout, QDialogButtonBox, QMessageBox
-from PySide6.QtWebEngineWidgets import QWebEngineView
 from PySide6.QtCore import QUrl, QEventLoop, QTimer, QCoreApplication
+
+from core.webview import create_webview
 
 
 def _warn(parent, text):
@@ -38,23 +39,23 @@ class MathLiveDialog(QDialog):
         layout.setSpacing(6)
         layout.setContentsMargins(8, 8, 8, 8)
 
-        # 首次打开时确保 WebEngine 内核已就绪（每进程至多等待一次；
-        # 已由积木编辑器预初始化过则立即返回，无额外开销）
-        from core.webengine import ensure_webengine_ready
-        ensure_webengine_ready()
-
-        self.webview = QWebEngineView()
+        from core.settings import current_language, assets_path
+        english = current_language() == "en_US"
+        loading_title = "Preparing formula editor…" if english else "正在准备公式编辑器…"
+        loading_hint = ("First launch may take a few seconds; later opens are faster."
+                        if english else "首次打开需要几秒，之后会更快")
+        self.webview = create_webview(
+            title=loading_title, hint=loading_hint, reveal_delay_ms=100
+        )
         try:
             factor = float(zoom)
         except (TypeError, ValueError):
             factor = 1.0
         if factor > 0 and factor != 1.0:
-            self.webview.setZoomFactor(factor)
+            self.webview.set_zoom(factor)
         # 按当前语言加载公式编辑器页面（zh_CN / en_US）；页面与 MathLive 都在 assets/
-        from core.settings import current_language, assets_path
-        html_name = "math_input_en.html" if current_language() == "en_US" \
-            else "math_input.html"
-        self.webview.setUrl(QUrl.fromLocalFile(assets_path(html_name)))
+        html_name = "math_input_en.html" if english else "math_input.html"
+        self.webview.load_url(QUrl.fromLocalFile(assets_path(html_name)))
         # 让 WebView 占据大部分空间，但保留按钮区域
         layout.addWidget(self.webview, stretch=1)
 
@@ -64,7 +65,7 @@ class MathLiveDialog(QDialog):
         layout.addWidget(button_box)
 
         self._initial_text = initial_text
-        self.webview.loadFinished.connect(self._on_load_finished)
+        self.webview.load_finished.connect(self._on_load_finished)
 
     def _on_load_finished(self):
         """页面加载完成后设置初始公式，并按参数裁剪工具栏/预览行。"""
@@ -84,7 +85,7 @@ class MathLiveDialog(QDialog):
             return
         js = ("(function(){var mf = document.getElementById('mf');"
               "if (!mf) { return; }" + "".join(steps) + "})();")
-        self.webview.page().runJavaScript(js)
+        self.webview.runJavaScript(js)
 
     def _on_ok(self):
         """点击确定时获取公式并关闭对话框"""
@@ -101,7 +102,7 @@ class MathLiveDialog(QDialog):
         timer.start(5000)
 
         # mathInputValue() 返回补全花括号后的 LaTeX
-        self.webview.page().runJavaScript(
+        self.webview.runJavaScript(
             'window.mathInputValue ? window.mathInputValue() : "";',
             callback
         )
