@@ -186,6 +186,18 @@ QComboBox QAbstractItemView::item:selected:!active {
     color: #e8eaed;              /* 浅色文字 */
 }"""
 
+_APPLIED_QSS = None
+
+
+def apply_qss(theme):
+    global _APPLIED_QSS
+    theme = "dark" if theme == "dark" else "light"
+    if _APPLIED_QSS == theme:
+        return
+    setup_theme(theme=theme, additional_qss=qss_dark if theme == "dark" else qss_light)
+    _APPLIED_QSS = theme
+
+
 class MainWindow(QMainWindow):
     def __init__(self, parent=None, file_arg=None):
 
@@ -199,6 +211,8 @@ class MainWindow(QMainWindow):
         self.cache = []
         self.save_filters = load_save_filters()
         self.archive_path = ""
+        from core.settings import load_saved_theme
+        self.theme = "dark" if load_saved_theme() == "dark" else "light"
         self.set_app_icon()
         self.create_tab(0)
 
@@ -279,7 +293,7 @@ class MainWindow(QMainWindow):
         # 切换浅色主题，并将除Help页面外所有视图改为白色底色
         # refresh=False 时不导入 core.render 也不刷新公式视图（初始化阶段无视图可刷）
         self.theme = "light"
-        setup_theme(theme="light", additional_qss=qss_light)
+        apply_qss("light")
         for tab_name, tab in self.tabs.items():
             if tab_name.startswith("帮助"):
                 # 帮助文档需按主题重渲染（明暗配色不同）
@@ -308,7 +322,7 @@ class MainWindow(QMainWindow):
         # 切换深色主题，并将除Help页面外所有视图改为黑色底色
         # refresh=False 时不导入 core.render 也不刷新公式视图（初始化阶段无视图可刷）
         self.theme = "dark"
-        setup_theme(theme="dark", additional_qss=qss_dark)
+        apply_qss("dark")
         for tab_name, tab in self.tabs.items():
             if tab_name.startswith("帮助"):
                 # 帮助文档需按主题重渲染（明暗配色不同）

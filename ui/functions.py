@@ -21,18 +21,21 @@
 core/geometry.py 中平面 / 立体构造函数的形参顺序一致。
 """
 
-from PySide6.QtWidgets import (QWidget, QMessageBox, QHeaderView, QTableWidgetItem,
-                               QTreeWidgetItem, QListWidgetItem, QLineEdit, QComboBox,
-                               QSpinBox, QVBoxLayout, QSplitter, QApplication)
+from PySide6.QtWidgets import (QWidget, QHeaderView, QTableWidgetItem, QGridLayout,
+                               QHBoxLayout, QTreeWidgetItem, QListWidget, QListWidgetItem,
+                               QLineEdit, QComboBox, QSpinBox, QVBoxLayout, QSplitter,
+                               QApplication, QLabel, QMenu, QCompleter, QPushButton,
+                               QFileDialog)
 from PySide6.QtCore import QCoreApplication, QEvent, QObject, QTimer, Qt
-from PySide6.QtGui import QAction, QIcon, QWheelEvent
+from PySide6.QtGui import QAction, QBrush, QColor, QIcon, QKeySequence, QShortcut, QWheelEvent
+import re
 tr = QCoreApplication.translate
 from ui.ui_functions import Ui_functions
 from ui.huancun import open_cache
 from core.render import setGraphicsView, setGraphicsViewTheme
-from core.sympify import sympify
 from core.math_input import open_formula_dialog
-from sympy import latex, Eq, Rel, Symbol
+from core.settings import (load_area_sizes, save_area_sizes,
+                           load_recent_types, save_recent_types)
 
 
 CALC_FUNCTION_NAMES = [
@@ -58,6 +61,10 @@ AREA_WEIGHTS = (0.32, 0.31, 0.37)
 # 绘图区模式（.ui 中只有前两项，函数模式运行时补齐；追加在末尾以兼容旧存档）
 DRAW_MODE_NAMES = ["平面几何模式", "立体几何模式", "函数模式"]
 DRAW_FUNC_INDEX = 2
+
+# 计算区「最近结果」保留条数与类型置前的条数
+RECENT_RESULT_LIMIT = 8
+RECENT_TYPE_LIMIT = 3
 
 # 与「计算」标签页一致：计算引擎与变形方法
 
@@ -95,6 +102,8 @@ ROLE_CATEGORY = {
     CIRCLE: "圆",
     PLANE: "平面",
 }
+
+CATEGORY_ROLE = {category: role for role, category in ROLE_CATEGORY.items()}
 
 NAME_PREFIX = {
     "点": "p",
@@ -311,6 +320,35 @@ class _CellWheelFilter(QObject):
         return True
 
 
+class _CellReturnFilter(QObject):
+    """下拉框 / 数字框上的回车监听：把回车转成一次提交回调。"""
+
+    def __init__(self, widget, slot):
+        super().__init__(widget)
+        self._slot = slot
+        widget.installEventFilter(self)
+
+    def eventFilter(self, obj, event):
+        if event.type() == QEvent.Type.KeyPress and event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
+            self._slot()
+            return True
+        return False
+
+
+class _SplitterHandleFilter(QObject):
+    """分割条把手的双击监听：恢复默认宽度比例。"""
+
+    def __init__(self, parent, slot):
+        super().__init__(parent)
+        self._slot = slot
+
+    def eventFilter(self, obj, event):
+        if event.type() == QEvent.Type.MouseButtonDblClick:
+            self._slot()
+            return True
+        return False
+
+
 def field_text(field):
     """取行定义的初始文本：下拉框取首项，其余取默认值。"""
 
@@ -334,10 +372,26 @@ def int_value(text, default = 1):
         return int(default)
 
 
+def clip_text(text, limit):
+    """压缩空白并截断过长文本，超出时以省略号结尾。"""
+
+    text = " ".join(str(text).split())
+    if len(text) <= limit:
+        return text
+    return text[:max(limit - 1, 0)] + "…"
+
+
 def source_text(source):
     """读取控件内容：下拉框返回其数据项（原文，与语言无关）。"""
 
     if isinstance(source, QComboBox):
+        if source.isEditable():
+            text = source.currentText()
+            index = source.findText(text)
+            if index >= 0:
+                data = source.itemData(index)
+                return text if data is None else str(data)
+            return text
         data = source.currentData()
         return source.currentText() if data is None else str(data)
     if isinstance(source, QSpinBox):
@@ -415,16 +469,18 @@ class _Spec:
     dim: 平面 / 立体几何的维度，非几何类型为 None
     store: 对象取值存放的字典
     name_default(seed): 名称行的默认值，None 表示取行定义中的固定默认值
+    group: 下拉框分组名，同组相邻显示，不同组之间插入分隔线
     """
 
     def __init__(self, title, rows, store = None, selects = (), dim = None,
-                 name_default = None):
+                 name_default = None, group = ""):
         self.title = title
         self.rows = rows if callable(rows) else (lambda values: rows)
         self.store = store if store is not None else {}
         self.selects = tuple(selects)
         self.dim = dim
         self.name_default = name_default
+        self.group = group
 
 
 def group_rows(fixed, member, count_row = 0):
@@ -539,18 +595,82 @@ def transform_rows(values):
 
 # ==================== 输入表引擎 ====================
 
+class _TypeCombo(QComboBox):
+    """类型下拉框：索引始终是类型下标，显示顺序按分组与最近使用重排。"""
+
+    def spec_index(self, item_index = None):
+        """真实项下标对应的类型下标；分隔项返回 -1。"""
+
+        if item_index is None:
+            item_index = super().currentIndex()
+        data = self.itemData(item_index, Qt.ItemDataRole.UserRole)
+        if data is None:
+            return -1
+        return int(data)
+
+    def item_index_of(self, spec):
+        """类型下标对应的真实项下标；不存在时返回 -1。"""
+
+        if spec is None or spec < 0:
+            return -1
+        for i in range(self.count()):
+            if self.itemData(i, Qt.ItemDataRole.UserRole) == spec:
+                return i
+        return -1
+
+    def currentIndex(self):
+        return self.spec_index()
+
+    def setCurrentIndex(self, index):
+        super().setCurrentIndex(self.item_index_of(index))
+
+    def setItemText(self, index, text):
+        return
+
+    def populate(self, names, groups, recent):
+        """按分组与最近使用重排选项并恢复当前选中项。"""
+
+        current = self.currentIndex()
+        group_order = []
+        for group in groups:
+            if group not in group_order:
+                group_order.append(group)
+        base = sorted(range(len(names)), key = lambda i: (group_order.index(groups[i]), i))
+        order = []
+        for spec in recent:
+            if 0 <= spec < len(names) and spec not in order:
+                order.append(spec)
+        for spec in base:
+            if spec not in order:
+                order.append(spec)
+        self.blockSignals(True)
+        super().clear()
+        previous = None
+        for position, spec in enumerate(order):
+            group = groups[spec]
+            if position and group != previous:
+                super().insertSeparator(self.count())
+            super().addItem(names[spec], spec)
+            previous = group
+        target = current if self.item_index_of(current) >= 0 else 0
+        super().setCurrentIndex(self.item_index_of(target))
+        self.blockSignals(False)
+
+
 class _InputTable:
     """输入表格控制器：定义区与计算区共用。
 
     按规格生成行控件、缓存各选择组合下的取值，并在下拉框 / 数量行变化时重建表格。
     """
 
-    def __init__(self, page, table, specs, on_preview = None, on_return = None):
+    def __init__(self, page, table, specs, on_preview = None, on_return = None, status_label = None):
         self.page = page
         self.table = table
         self.specs = specs
         self.on_preview = on_preview
         self.on_return = on_return
+        self.status_label = status_label
+        self.invalid_row = -1
         self.index = 0
         self.cache = {}
         self.keys = {}
@@ -636,6 +756,7 @@ class _InputTable:
             self.key = self.keys.get(index) or self.initial_key()
         if reset:
             clear_table(self.table)
+        self.clear_invalid()
 
         spec = self.spec()
         values = self.values()
@@ -656,8 +777,11 @@ class _InputTable:
             self.table.setCellWidget(i, 0, widget)
             if self.on_preview is not None:
                 connect_cell_clicked(widget, lambda w=widget: self.on_preview(w))
-            if self.on_return is not None and isinstance(widget, QLineEdit):
-                widget.returnPressed.connect(self.on_return)
+            if self.on_return is not None:
+                if isinstance(widget, QLineEdit):
+                    widget.returnPressed.connect(self.on_return)
+                else:
+                    widget.return_filter = _CellReturnFilter(widget, self.on_return)
             connect_cell_wheel(widget, self.table)
             connect_cell_changed(widget, lambda *_args, w=widget: self.on_changed(w))
 
@@ -674,6 +798,8 @@ class _InputTable:
         row = self.row_of(widget)
         if row < 0 or row >= len(rows):
             return
+        self.clear_invalid()
+        self.set_status("")
 
         if row in spec.selects:
             self.read()
@@ -705,6 +831,70 @@ class _InputTable:
             if self.table.cellWidget(row, 0) is widget:
                 return row
         return -1
+
+    def empty_row(self):
+        """首个取值为空的行号，全部已填时返回 -1。"""
+
+        for row in range(self.table.rowCount()):
+            if not get_cell_text(self.table, row).strip():
+                return row
+        return -1
+
+    def row_title(self, row):
+        """行标题文本。"""
+
+        item = self.table.verticalHeaderItem(row)
+        return item.text() if item is not None else ""
+
+    def mark_invalid(self, row):
+        """标红指定行的行标题。"""
+
+        self.clear_invalid()
+        if row < 0:
+            return
+        item = self.table.verticalHeaderItem(row)
+        if item is not None:
+            item.setData(Qt.ItemDataRole.ForegroundRole, QBrush(self.page.error_color()))
+        self.invalid_row = row
+
+    def clear_invalid(self):
+        """清除行标题的标红状态。"""
+
+        if self.invalid_row >= 0:
+            item = self.table.verticalHeaderItem(self.invalid_row)
+            if item is not None:
+                item.setData(Qt.ItemDataRole.ForegroundRole, None)
+        self.invalid_row = -1
+
+    def focus_row(self, row):
+        """把焦点移到指定行的单元格控件。"""
+
+        self.table.scrollTo(self.table.model().index(row, 0))
+        widget = self.table.cellWidget(row, 0)
+        if widget is None:
+            return
+        widget.setFocus(Qt.FocusReason.OtherFocusReason)
+        if isinstance(widget, QLineEdit):
+            widget.selectAll()
+        elif isinstance(widget, QComboBox) and widget.isEditable() and widget.lineEdit() is not None:
+            widget.lineEdit().selectAll()
+
+    def set_status(self, text, error = False):
+        """在分区底部状态行显示提示。"""
+
+        if self.status_label is not None:
+            self.page.set_status(self.status_label, text, error)
+
+    def report_empty(self):
+        """存在空参数时标红该行、聚焦并给出提示，返回是否有空参数。"""
+
+        row = self.empty_row()
+        if row < 0:
+            return False
+        self.mark_invalid(row)
+        self.set_status(tr("functions", "请填写：") + self.row_title(row), True)
+        self.focus_row(row)
+        return True
 
 
 # ==================== 几何对象构造 ====================
@@ -890,6 +1080,82 @@ def op_params(dim, obj_type, op_title):
     raise ValueError(tr("functions", "未知计算方式：") + str(op_title))
 
 
+def join_label(prefix, name):
+    """拼接分量标签：无前缀时即分量名。"""
+
+    if prefix and name:
+        return "{}: {}".format(prefix, name)
+    return prefix or name or ""
+
+
+def result_candidates(value):
+    """把计算结果拆成可单独保存的表达式分量列表 [(分量名, Expr)]。"""
+
+    if value is None:
+        return []
+    from sympy import Basic, Expr, Eq as SymEq, FiniteSet, MatrixBase, Tuple as SymTuple
+    from core.sympify import sympify
+
+    found = []
+
+    def add(label, item):
+        if isinstance(item, Expr):
+            found.append((label, item))
+
+    def visit(item, label):
+        if item is None or isinstance(item, bool):
+            return
+        if isinstance(item, Expr):
+            add(label, item)
+            return
+        if isinstance(item, SymEq):
+            visit(item.rhs, join_label(label, str(item.lhs)))
+            return
+        if isinstance(item, dict):
+            for key, sub in item.items():
+                visit(sub, join_label(label, str(key)))
+            return
+        if isinstance(item, FiniteSet):
+            items = list(item)
+            for sub in items:
+                visit(sub, label if len(items) == 1 else "")
+            return
+        if isinstance(item, MatrixBase):
+            for i, sub in enumerate(list(item)):
+                visit(sub, join_label(label, str(i + 1)))
+            return
+        if hasattr(item, "x") and hasattr(item, "y"):
+            axes = ["x", "y"] + (["z"] if hasattr(item, "z") else [])
+            for axis in axes:
+                visit(getattr(item, axis), join_label(label, axis))
+            return
+        if isinstance(item, (list, tuple, SymTuple)):
+            items = list(item)
+            if len(items) == 1 and isinstance(items[0], (list, tuple, SymTuple, dict)):
+                visit(items[0], label)
+                return
+            if len(items) in (2, 3) and all(isinstance(sub, Expr) for sub in items):
+                for axis, sub in zip(["x", "y", "z"], items):
+                    visit(sub, join_label(label, axis))
+                return
+            for i, sub in enumerate(items):
+                if isinstance(sub, SymEq):
+                    visit(sub.rhs, join_label(label, str(sub.lhs)))
+                else:
+                    visit(sub, join_label(label, str(i + 1)))
+            return
+        if isinstance(item, Basic):
+            return
+        try:
+            expr = sympify(str(item))
+        except Exception:
+            return
+        add(label, expr)
+
+    visit(value, "")
+    return found
+
+
 # ==================== 功能集成页 ====================
 
 class Functions(QWidget, Ui_functions):
@@ -898,6 +1164,8 @@ class Functions(QWidget, Ui_functions):
     def __init__(self, parent, fs):
         super(Functions, self).__init__(parent)
         self.setupUi(self)
+        self.def_type = self.install_type_combo(self.def_type, self.def_groupbox, self.gridLayout)
+        self.calc_function = self.install_type_combo(self.calc_function, self.calc_groupbox, self.gridLayout_2)
 
         # 1. 初始化对象字典
         self.fs = parent.fs
@@ -911,6 +1179,35 @@ class Functions(QWidget, Ui_functions):
         if not hasattr(parent, "ljs"):
             parent.ljs = {}
 
+        self.def_status = QLabel(self.def_groupbox)
+        self.def_status.setWordWrap(True)
+        self.def_status.setVisible(False)
+        self.gridLayout.addWidget(self.def_status, 10, 0, 1, 2)
+        self.calc_status = QLabel(self.calc_groupbox)
+        self.calc_status.setWordWrap(True)
+        self.calc_status.setVisible(False)
+        self.gridLayout_2.addWidget(self.calc_status, 8, 0, 1, 2)
+        self.calc_recent_label = QLabel(self.calc_groupbox)
+        self.calc_recent_label.setObjectName("calc_recent_label")
+        self.gridLayout_2.addWidget(self.calc_recent_label, 9, 0, 1, 2)
+        self.calc_recent = QListWidget(self.calc_groupbox)
+        self.calc_recent.setObjectName("calc_recent")
+        self.calc_recent.setMaximumHeight(96)
+        self.gridLayout_2.addWidget(self.calc_recent, 10, 0, 1, 2)
+        self.def_editing = False
+        self.def_editing_name = ""
+        self.calc_history = []
+
+        self.type_order_timer = QTimer(self)
+        self.type_order_timer.setSingleShot(True)
+        self.type_order_timer.setInterval(0)
+        self.type_order_timer.timeout.connect(self.refresh_type_combos)
+        self.draw_timer = QTimer(self)
+        self.draw_timer.setSingleShot(True)
+        self.draw_timer.setInterval(200)
+        self.draw_timer.timeout.connect(lambda: self.draw_objects(silent = True))
+        self.draw_checked = {}
+
         # 2. 初始化预览定时器
         self.def_preview_text = ""
         self.def_preview_timer = QTimer(self)
@@ -921,14 +1218,16 @@ class Functions(QWidget, Ui_functions):
         # 3. 初始化定义区输入表
         self.specify_row_height(self.def_input)
         self.def_table = _InputTable(self, self.def_input, self.make_def_specs(),
-                                     self.schedule_def_preview, self.click_def_save)
+                                     self.schedule_def_preview, self.click_def_save,
+                                     status_label = self.def_status)
         self.def_table.fill(0)
         self.populate_def_combo()
 
         # 4. 初始化计算区输入表
         self.specify_row_height(self.calc_input)
         self.calc_table = _InputTable(self, self.calc_input, self.make_calc_specs(),
-                                      on_return = self.click_calc_calc)
+                                      on_return = self.click_calc_calc,
+                                      status_label = self.calc_status)
         self.calc_table.fill(0)
         self.populate_calc_combo()
 
@@ -945,26 +1244,120 @@ class Functions(QWidget, Ui_functions):
         # 树状列表第一列容纳对象名与属性名，初始给宽一些避免显示不全
         self.def_objs.setColumnWidth(0, 220)
         setGraphicsViewTheme(self, parent)
+        self.build_draw_tools()
         self.populate_draw_combo()
         self.update_draw_objs()
 
         # 6. 指定槽函数
-        self.def_type.currentIndexChanged.connect(self.update_def_input)
+        self.def_type.currentIndexChanged.connect(self.on_def_type_changed)
         self.def_save.clicked.connect(self.click_def_save)
         self.def_clear.clicked.connect(self.clear_def_input)
         self.def_edit.clicked.connect(self.click_def_edit)
         self.def_del.clicked.connect(self.click_def_del)
         self.def_objs.itemClicked.connect(self.preview_def_item)
+        self.def_objs.itemDoubleClicked.connect(self.double_click_def_item)
+        self.def_objs.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.def_objs.customContextMenuRequested.connect(self.show_def_menu)
         self.def_preview_mode.currentIndexChanged.connect(lambda *_: self.update_def_preview())
-        self.calc_function.currentIndexChanged.connect(self.update_calc_input)
+        self.calc_function.currentIndexChanged.connect(self.on_calc_type_changed)
         self.calc_clear.clicked.connect(self.clear_calc_input)
         self.calc_calc.clicked.connect(self.click_calc_calc)
-        self.draw_mode.currentIndexChanged.connect(self.update_draw_objs)
-        self.draw_draw.clicked.connect(self.draw_objects)
+        self.calc_recent.itemClicked.connect(self.click_recent_item)
+        self.calc_recent.itemDoubleClicked.connect(self.use_recent_item)
+        self.calc_recent.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.calc_recent.customContextMenuRequested.connect(self.show_recent_menu)
+        self.draw_mode.currentIndexChanged.connect(self.on_draw_mode_changed)
+        self.draw_draw.clicked.connect(lambda *_args: self.draw_objects())
+        self.setup_shortcuts()
 
         # 7. 三个区域之间可拖拽调整宽度
         self.area_splitter = self.enable_area_splitter()
         self.area_splitter_ready = False
+        self.area_save_timer = QTimer(self)
+        self.area_save_timer.setSingleShot(True)
+        self.area_save_timer.setInterval(400)
+        self.area_save_timer.timeout.connect(self.persist_area_sizes)
+        self.area_splitter.splitterMoved.connect(lambda *_args: self.area_save_timer.start())
+
+    def install_type_combo(self, old, parent, layout):
+        """把 .ui 生成的普通下拉框替换为按类型下标取值的下拉框。"""
+
+        combo = _TypeCombo(parent)
+        combo.setObjectName(old.objectName())
+        index = layout.indexOf(old)
+        row, column, row_span, column_span = layout.getItemPosition(index)
+        layout.removeWidget(old)
+        old.deleteLater()
+        layout.addWidget(combo, row, column, row_span, column_span)
+        return combo
+
+    def on_def_type_changed(self, item_index):
+        """定义类型下拉框切换：真实项下标换算为类型下标后重建输入表。"""
+
+        spec = self.def_type.spec_index(item_index)
+        if spec >= 0:
+            self.update_def_input(spec)
+
+    def on_calc_type_changed(self, item_index):
+        """计算类型下拉框切换：真实项下标换算为类型下标后重建输入表。"""
+
+        spec = self.calc_function.spec_index(item_index)
+        if spec >= 0:
+            self.update_calc_input(spec)
+
+    def recent_types(self, name, count):
+        """某类型下拉框最近用到的类型下标（排在显示顺序最前）。"""
+
+        return [i for i in load_recent_types(name) if 0 <= i < count][:RECENT_TYPE_LIMIT]
+
+    def remember_type(self, name, spec, count):
+        """记录最近用到的类型下标，变化时写入持久化设置。"""
+
+        if spec is None or spec < 0 or spec >= count:
+            return
+        current = [i for i in load_recent_types(name) if 0 <= i < count][:RECENT_TYPE_LIMIT]
+        updated = [spec] + [i for i in current if i != spec]
+        updated = updated[:RECENT_TYPE_LIMIT]
+        if updated != current:
+            save_recent_types(name, updated)
+
+    def refresh_type_combos(self):
+        """按最新最近使用记录重排两个类型下拉框。"""
+
+        self.populate_def_combo()
+        self.populate_calc_combo()
+
+    def setup_shortcuts(self):
+        """页面级快捷键：Ctrl+回车提交当前区，Esc 清空当前区。"""
+
+        bindings = ((self.def_groupbox, self.click_def_save, self.clear_def_input),
+                    (self.calc_groupbox, self.click_calc_calc, self.clear_calc_input))
+        self._shortcuts = []
+        for box, submit, clear in bindings:
+            enter = QShortcut(QKeySequence("Ctrl+Return"), box)
+            enter.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
+            enter.activated.connect(submit)
+            escape = QShortcut(QKeySequence("Esc"), box)
+            escape.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
+            escape.activated.connect(clear)
+            self._shortcuts += [enter, escape]
+
+    def error_color(self):
+        """当前主题下的错误提示色。"""
+
+        return QColor("#ff8a80") if getattr(self.main_window, "theme", "light") == "dark" else QColor("#c62828")
+
+    def set_status(self, label, text, error = False):
+        """在分区底部状态行显示或清除一条提示。"""
+
+        if not text:
+            label.setText("")
+            label.setStyleSheet("")
+            label.setVisible(False)
+            return
+        label.setStyleSheet("color: {};".format(self.error_color().name()) if error else "")
+        label.setText(text)
+        label.setVisible(True)
 
     def enable_area_splitter(self):
         """把定义区、计算区、绘图区放进水平分割器，便于拖拽调整各区宽度。
@@ -987,6 +1380,12 @@ class Functions(QWidget, Ui_functions):
             splitter.setStretchFactor(splitter.count() - 1, weight * 100)
         splitter.setSizes([1] * len(boxes))
         layout.addWidget(splitter, 0, 0, 1, max(layout.columnCount(), 1))
+        self.area_handle_filters = []
+        for i in range(1, splitter.count()):
+            handle = splitter.handle(i)
+            handle_filter = _SplitterHandleFilter(handle, self.reset_area_layout)
+            handle.installEventFilter(handle_filter)
+            self.area_handle_filters.append(handle_filter)
         return splitter
 
     def reset_area_sizes(self):
@@ -1000,6 +1399,18 @@ class Functions(QWidget, Ui_functions):
         sizes = [max(int(avail * weight), box.minimumSizeHint().width())
                  for weight, box in zip(AREA_WEIGHTS, boxes)]
         splitter.setSizes(sizes)
+
+    def reset_area_layout(self):
+        """双击把手：恢复默认宽度比例并保存。"""
+
+        self.reset_area_sizes()
+        self.persist_area_sizes()
+
+    def persist_area_sizes(self):
+        """把当前三区宽度写入设置，下次打开沿用。"""
+
+        self.area_save_timer.stop()
+        save_area_sizes(self.area_splitter.sizes())
 
     def specify_row_height(self, table):
         """设定输入表的行高与悬停样式。
@@ -1033,10 +1444,14 @@ class Functions(QWidget, Ui_functions):
         """切换至本页时同步对象列表与参数下拉框（仅在对象集合变化时重建）。"""
 
         super().showEvent(event)
-        # 首次显示时按权重定尺寸：此时布局已完成，setSizes 才会生效
+        # 首次显示时定尺寸：此时布局已完成，setSizes 才会生效
         if not self.area_splitter_ready:
             self.area_splitter_ready = True
-            self.reset_area_sizes()
+            sizes = load_area_sizes()
+            if sizes is not None:
+                self.area_splitter.setSizes(sizes)
+            else:
+                self.reset_area_sizes()
         if self.geometry_snapshot() != self.object_snapshot:
             self.refresh_objects()
 
@@ -1068,22 +1483,22 @@ class Functions(QWidget, Ui_functions):
                 ("表达式", "", VALUE),
                 ("定义域", "Reals", VALUE),
                 ("自变量", "x", VALUE),
-            ], store = self.fs),
+            ], store = self.fs, group = "代数"),
             _Spec("集合", [
                 ("名称", "set", VALUE),
                 ("表达式", "", VALUE),
-            ], store = self.ss),
+            ], store = self.ss, group = "代数"),
             _Spec("向量", [
                 ("名称", "vec", VALUE),
                 ("x", "", VALUE),
                 ("y", "", VALUE),
-            ], store = self.vs),
+            ], store = self.vs, group = "代数"),
             _Spec("平面几何", lambda values: geometry_rows("plane", values),
                   store = self.geo_plane_dict, selects = (1, 2), dim = "plane",
-                  name_default = lambda values: self.free_name("plane", values)),
+                  name_default = lambda values: self.free_name("plane", values), group = "几何"),
             _Spec("立体几何", lambda values: geometry_rows("solid", values),
                   store = self.geo_solid_dict, selects = (1, 2), dim = "solid",
-                  name_default = lambda values: self.free_name("solid", values)),
+                  name_default = lambda values: self.free_name("solid", values), group = "几何"),
         ]
 
     def free_name(self, dim, values):
@@ -1102,6 +1517,20 @@ class Functions(QWidget, Ui_functions):
             number += 1
         return base + str(number)
 
+    def next_name(self, spec, values):
+        """保存 / 复制后的下一个可用名称：几何类型按类型前缀编号，其余在原名称后加序号。"""
+
+        if spec.name_default is not None:
+            return spec.name_default(values)
+        base = field_text(spec.rows(values)[0])
+        store = spec.store
+        if base not in store:
+            return base
+        number = 2
+        while base + str(number) in store:
+            number += 1
+        return base + str(number)
+
     def make_calc_specs(self):
         """计算区的全部类型：几何计算随「对象类型 + 计算方式」变化，
         方程组 / 不等式组的成员行按数量重复。"""
@@ -1110,31 +1539,34 @@ class Functions(QWidget, Ui_functions):
         inequality = [("不等式{}左式", "", VALUE), ("不等式{}不等号", ["!=", ">", ">=", "<", "<="], SELECT),
                       ("不等式{}右式", "0", VALUE)]
         return [
-            _Spec("计算", lambda values: calc_rows(values), selects = (0,)),
-            _Spec("求导", [("表达式", "", VALUE), ("求导变量", "x", VALUE), ("求导次数", "1", VALUE)]),
-            _Spec("积分", [("表达式", "", VALUE), ("积分变量", "x", VALUE)]),
+            _Spec("计算", lambda values: calc_rows(values), selects = (0,), group = "代数"),
+            _Spec("求导", [("表达式", "", VALUE), ("求导变量", "x", VALUE), ("求导次数", "1", VALUE)],
+                  group = "代数"),
+            _Spec("积分", [("表达式", "", VALUE), ("积分变量", "x", VALUE)], group = "代数"),
             _Spec("解方程", [("左式", "", VALUE), ("右式", "0", VALUE),
-                          ("求解变量", "x", VALUE), ("求解定义域", "Reals", VALUE)]),
+                          ("求解变量", "x", VALUE), ("求解定义域", "Reals", VALUE)], group = "方程与不等式"),
             _Spec("解不等式", [("左式", "", VALUE), ("不等号", ["!=", ">", ">=", "<", "<="], SELECT),
                             ("右式", "0", VALUE), ("求解变量", "x", VALUE),
-                            ("求解定义域", "Reals", VALUE)]),
-            _Spec("解方程组", group_rows([("方程数量", 2, QUANTITY), ("求解变量", "x,y", VALUE)], equation)),
-            _Spec("解不等式组", group_rows([("不等式数量", 2, QUANTITY), ("求解变量", "x", VALUE)], inequality)),
+                            ("求解定义域", "Reals", VALUE)], group = "方程与不等式"),
+            _Spec("解方程组", group_rows([("方程数量", 2, QUANTITY), ("求解变量", "x,y", VALUE)], equation),
+                  group = "方程与不等式"),
+            _Spec("解不等式组", group_rows([("不等式数量", 2, QUANTITY), ("求解变量", "x", VALUE)], inequality),
+                  group = "方程与不等式"),
             _Spec("平面计算", lambda values: geometry_op_rows("plane", values),
-                  selects = (0, 1), dim = "plane"),
+                  selects = (0, 1), dim = "plane", group = "几何"),
             _Spec("立体计算", lambda values: geometry_op_rows("solid", values),
-                  selects = (0, 1), dim = "solid"),
-            _Spec("变形", lambda values: transform_rows(values), selects = (0,)),
-            _Spec("解三角形", triangle_rows()),
+                  selects = (0, 1), dim = "solid", group = "几何"),
+            _Spec("变形", lambda values: transform_rows(values), selects = (0,), group = "代数"),
+            _Spec("解三角形", triangle_rows(), group = "几何"),
         ]
 
     def populate_def_combo(self):
-        """补齐定义类型下拉框与树状列表的类型节点（.ui 中只有前三项）。"""
+        """按分组与最近使用重建定义类型下拉框，并补齐树状列表的类型节点。"""
 
-        while self.def_type.count() < len(DEF_TYPE_NAMES):
-            self.def_type.addItem("")
-        for i, name in enumerate(DEF_TYPE_NAMES):
-            self.def_type.setItemText(i, tr("functions", name))
+        names = [tr("functions", name) for name in DEF_TYPE_NAMES]
+        specs = self.def_table.specs
+        self.def_type.populate(names, [spec.group for spec in specs],
+                               self.recent_types("def", len(names)))
 
         while self.def_objs.topLevelItemCount() < len(DEF_TYPE_NAMES):
             QTreeWidgetItem(self.def_objs)
@@ -1145,12 +1577,12 @@ class Functions(QWidget, Ui_functions):
         self.def_objs.setSortingEnabled(sorting)
 
     def populate_calc_combo(self):
-        """补齐计算功能下拉框（.ui 中只有前五项）。"""
+        """按分组与最近使用重建计算功能下拉框。"""
 
-        while self.calc_function.count() < len(CALC_FUNCTION_NAMES):
-            self.calc_function.addItem("")
-        for i, name in enumerate(CALC_FUNCTION_NAMES):
-            self.calc_function.setItemText(i, tr("functions", name))
+        names = [tr("functions", name) for name in CALC_FUNCTION_NAMES]
+        specs = self.calc_table.specs
+        self.calc_function.populate(names, [spec.group for spec in specs],
+                                    self.recent_types("calc", len(names)))
 
     def retranslateUi(self, widget):
         """语言切换时重刷各下拉框并重建表格（行标题随语言变化）。"""
@@ -1166,6 +1598,11 @@ class Functions(QWidget, Ui_functions):
         self.calc_table.read()
         self.calc_table.fill(reset = True)
         self.update_def_objs()
+        self.retranslate_extra()
+        self.set_def_editing(self.def_editing, self.def_editing_name)
+        self.set_status(self.def_status, "")
+        self.set_status(self.calc_status, "")
+        self.set_status(self.draw_status, "")
 
     def object_names(self, spec, role):
         """当前维度下某类别已定义几何对象的名称列表。"""
@@ -1175,6 +1612,37 @@ class Functions(QWidget, Ui_functions):
         store = self.main_window.pjs if spec.dim == "plane" else self.main_window.ljs
         return [name for name, value in store.items()
                 if value[0] == ROLE_CATEGORY[role]]
+
+    def object_entries(self, spec, role):
+        """当前维度下某类别已定义几何对象：(名称, 描述摘要)。"""
+
+        if spec is None or spec.dim is None:
+            return []
+        store = self.main_window.pjs if spec.dim == "plane" else self.main_window.ljs
+        entries = []
+        for name, value in store.items():
+            if value[0] != ROLE_CATEGORY[role]:
+                continue
+            entries.append((name, self.object_caption(value[1])))
+        return entries
+
+    def object_caption(self, obj):
+        """几何对象的单行简短描述，过长时截断。"""
+
+        try:
+            text = " ".join(str(describe(obj)).split())
+        except Exception:
+            text = ""
+        if len(text) > 18:
+            text = text[:17] + "…"
+        return text
+
+    def set_def_editing(self, editing, name = ""):
+        """切换定义区按钮文案，区分新建与更新已有定义。"""
+
+        self.def_editing = editing
+        self.def_editing_name = name if editing else ""
+        self.def_save.setText(tr("functions", "更新定义") if editing else tr("functions", "保存输入"))
 
     def occupied_names(self, spec):
         """该类型下已被占用的名称集合（几何类型取 pjs / ljs，其余取自身字典）。"""
@@ -1199,8 +1667,24 @@ class Functions(QWidget, Ui_functions):
 
         if role in ROLE_CATEGORY:
             combo = QComboBox(self)
-            for name in self.object_names(spec, role):
-                combo.addItem(name, name)
+            entries = self.object_entries(spec, role)
+            if not entries:
+                combo.addItem(tr("functions", "（尚未定义{}）").format(tr("functions", ROLE_CATEGORY[role])), "")
+                model = combo.model()
+                if hasattr(model, "item") and model.item(0) is not None:
+                    model.item(0).setEnabled(False)
+                combo.setCurrentIndex(0)
+                return combo
+            for name, caption in entries:
+                combo.addItem(name if not caption else "{} ({})".format(name, caption), name)
+            if len(entries) > 20:
+                combo.setEditable(True)
+                combo.setInsertPolicy(QComboBox.InsertPolicy.NoInsert)
+                completer = QCompleter([combo.itemText(i) for i in range(combo.count())], combo)
+                completer.setFilterMode(Qt.MatchFlag.MatchContains)
+                completer.setCompletionMode(QCompleter.CompletionMode.PopupCompletion)
+                combo.setCompleter(completer)
+                combo.currentTextChanged.connect(lambda text, c=combo: self.match_object_text(c, text))
             return combo
 
         if role == QUANTITY:
@@ -1232,15 +1716,26 @@ class Functions(QWidget, Ui_functions):
         lineedit.actions_wired = True
         return lineedit
 
+    def match_object_text(self, combo, text):
+        """对象下拉框输入匹配到完整选项时同步选中项，保证取值仍是对象名称。"""
+
+        index = combo.findText(text)
+        if index >= 0 and index != combo.currentIndex():
+            combo.setCurrentIndex(index)
+
     def update_def_input(self, idx, is_temp = True):
         """切换定义区类型并重建输入表。"""
 
         # 1. 缓存当前类型的输入
         if is_temp:
             self.def_table.read()
+        self.set_def_editing(False)
+        self.set_status(self.def_status, "")
+        self.remember_type("def", idx, len(DEF_TYPE_NAMES))
 
         # 2. 切换类型并重建表格
         self.def_table.fill(idx, reset = True, blank_name = is_temp)
+        self.type_order_timer.start()
 
     def clear_def_input(self):
         """清空定义区输入表。"""
@@ -1251,6 +1746,8 @@ class Functions(QWidget, Ui_functions):
         # 2. 重建表格并写入默认值（默认名称被占用时留空）
         clear_table(self.def_input)
         self.def_table.fill(blank_name = True)
+        self.set_def_editing(False)
+        self.set_status(self.def_status, "")
 
     # ========== 定义区保存 / 编辑 / 删除 ==========
 
@@ -1275,93 +1772,220 @@ class Functions(QWidget, Ui_functions):
     def click_def_save(self):
         """保存定义：几何类型按创建方式构造对象，其余直接存入对象字典。"""
 
-        # 1. 提取输入的数据
-        values = self.def_values()
-
-        # 2. 检查数据是否完整
-        if not all(values):
-            QMessageBox.critical(self, "Error", tr("functions", "有参数未输入"), QMessageBox.StandardButton.Ok)
+        if self.def_table.report_empty():
             return
-
-        # 3. 几何类型：构造对象并存入 pjs / ljs，与独立标签页共用
+        self.set_status(self.def_status, "")
+        values = [value.strip() for value in self.def_values()]
         spec = self.def_table.spec()
-        name = values[0].strip()
+        name = values[0]
         if spec.dim is not None:
             try:
                 category, obj = build_geometry(spec.dim, values[1], values[2], values[3:],
                                                self.fs, self.geo_lookup(spec.dim))
             except Exception as e:
-                QMessageBox.warning(self, "Error", tr("functions", "创建几何对象失败：\n") + str(e))
+                self.set_status(self.def_status, tr("functions", "创建几何对象失败：\n") + str(e), True)
                 return
             if isinstance(obj, str):
-                QMessageBox.warning(self, "Error", tr("functions", "创建几何对象失败：\n") + obj)
+                self.set_status(self.def_status, tr("functions", "创建几何对象失败：\n") + obj, True)
                 return
             store = self.main_window.pjs if spec.dim == "plane" else self.main_window.ljs
             store[name] = (category, obj)
 
-        # 4. 保存取值
         spec.store[name] = values
-
-        # 5. 更新树状列表、同步各处对象下拉框并清空输入
         self.update_def_objs()
         self.update_draw_objs()
         self.refresh_calc_objects()
-        self.clear_def_input()
+        self.continue_def(spec, values)
+        self.set_status(self.def_status, tr("functions", "已保存：") + name)
+        self.schedule_draw_redraw()
+
+    def continue_def(self, spec, values):
+        """保存后保留参数，只把名称换成下一个可用名称，便于连续定义。"""
+
+        values = list(values)
+        values[0] = self.next_name(spec, values)
+        self.def_table.cache.setdefault(self.def_table.index, {})[self.def_table.key] = values
+        self.def_table.fill()
+        self.set_def_editing(False)
+
+    def def_object_node(self, item):
+        """取树中某项所属的对象节点：类型层返回 None，属性层返回其父对象节点。"""
+
+        if item is None:
+            return None
+        parent = item.parent()
+        if parent is None:
+            return None
+        return item if parent.parent() is None else parent
 
     def click_def_edit(self):
         """编辑定义：把树中所选对象的取值载入输入表。"""
 
-        # 1. 获取当前对象并检测是否为None
         current = self.def_objs.currentItem()
         if current is None:
-            QMessageBox.warning(self, "Warning", tr("functions", "请先选择要编辑的对象"))
+            self.set_status(self.def_status, tr("functions", "请先选择要编辑的对象"), True)
             return
+        self.edit_def_object(current, False)
 
-        # 2. 判断选中项的层级，获取对象节点
-        parent = current.parent()
-        if parent is None:
-            QMessageBox.warning(self, "Warning", tr("functions", "不能编辑类型节点，请选择具体的对象"))
+    def edit_def_object(self, item, copy = False):
+        """把对象取值载入输入表；copy 为真时改用下一个可用名称作为新对象。"""
+
+        node = self.def_object_node(item)
+        if node is None:
+            self.set_status(self.def_status, tr("functions", "不能编辑类型节点，请选择具体的对象"), True)
             return
-        obj = current if parent.parent() is None else parent
-
-        item_type = self.def_type.findText(obj.parent().text(0))
+        item_type = self.def_objs.indexOfTopLevelItem(node.parent())
         if item_type < 0:
             return
-
-        # 3. 切换类型下拉框，并把该对象的取值写入缓存
         self.def_table.read()
         self.def_type.setCurrentIndex(item_type)
         spec = self.def_table.spec()
-        values = spec.store.get(obj.text(0))
+        values = spec.store.get(node.text(0))
         if not values:
             return
+        values = list(values)
+        if copy:
+            values[0] = self.next_name(spec, values)
         rows = spec.rows(values)
         self.def_table.key = tuple(values[row] for row in spec.selects)
         self.def_table.cache.setdefault(item_type, {})[self.def_table.key] = [
             values[i] if i < len(values) else field_text(rows[i]) for i in range(len(rows))
         ]
-
-        # 4. 更新表格
         self.def_table.fill(blank_name = False)
+        self.set_status(self.def_status, "")
+        self.set_def_editing(not copy, values[0])
+
+    def double_click_def_item(self, item, _column = 0):
+        """双击树中对象或属性行，等同于编辑该对象。"""
+
+        self.edit_def_object(item, False)
+
+    def show_def_menu(self, pos):
+        """对象树右键菜单：编辑、复制、加入计算区、绘制、删除。"""
+
+        node = self.def_object_node(self.def_objs.itemAt(pos))
+        if node is None:
+            return
+        name = node.text(0)
+        menu = QMenu(self.def_objs)
+        act_edit = menu.addAction(tr("functions", "编辑定义"))
+        act_copy = menu.addAction(tr("functions", "复制为新对象"))
+        act_send = menu.addAction(tr("functions", "加入计算区"))
+        act_draw = menu.addAction(tr("functions", "绘此对象"))
+        menu.addSeparator()
+        act_del = menu.addAction(tr("functions", "删除定义"))
+        act_send.setEnabled(self.can_send_to_calc(name))
+        chosen = menu.exec(self.def_objs.viewport().mapToGlobal(pos))
+        if chosen is act_edit:
+            self.edit_def_object(node, False)
+        elif chosen is act_copy:
+            self.edit_def_object(node, True)
+        elif chosen is act_send:
+            self.send_def_to_calc(name)
+        elif chosen is act_draw:
+            self.draw_def_object(name)
+        elif chosen is act_del:
+            self.delete_def_object(name)
+
+    def can_send_to_calc(self, name):
+        """对象是否可送入计算区：函数或带几何类别的对象。"""
+
+        if name in self.main_window.fs:
+            return True
+        for dim in GEOMETRY:
+            store = self.main_window.pjs if dim == "plane" else self.main_window.ljs
+            if name in store and store[name][0] in CATEGORY_ROLE and store[name][0] in OPS[dim]:
+                return True
+        return False
+
+    def send_def_to_calc(self, name):
+        """把对象带到计算区：函数填为计算表达式，几何对象选好计算类型与参数。"""
+
+        if name in self.main_window.fs:
+            var = self.main_window.fs[name][3] or "x"
+            self.switch_calc_type(0)
+            self.calc_table.key = (CALC_ENGINE_NAMES[2],)
+            self.calc_table.cache.setdefault(0, {})[self.calc_table.key] = [
+                CALC_ENGINE_NAMES[2], "{}({})".format(name, var)
+            ]
+            self.calc_table.fill(reset = True)
+            self.set_status(self.calc_status, "")
+            return
+        for dim in GEOMETRY:
+            store = self.main_window.pjs if dim == "plane" else self.main_window.ljs
+            if name not in store:
+                continue
+            category = store[name][0]
+            role = CATEGORY_ROLE.get(category)
+            table = OPS[dim]
+            if role is None or category not in table:
+                return
+            operation = None
+            for candidate in table[category]:
+                if any(field[2] == role for field in candidate[2]):
+                    operation = candidate
+                    break
+            if operation is None:
+                return
+            self.switch_calc_type(7 if dim == "plane" else 8)
+            self.calc_table.key = (category, operation[0])
+            values = self.calc_table.values()
+            expanded = expand_rows(operation[2], values, 2)
+            position = next(i for i, field in enumerate(expanded) if field[2] == role)
+            values[2 + position] = name
+            self.calc_table.fill(reset = True)
+            self.set_status(self.calc_status, "")
+            return
+
+    def switch_calc_type(self, index):
+        """切换计算类型下拉框并重建计算表，不重复触发信号。"""
+
+        self.calc_function.blockSignals(True)
+        self.calc_function.setCurrentIndex(index)
+        self.calc_function.blockSignals(False)
+        self.update_calc_input(index)
+
+    def draw_def_object(self, name):
+        """切到该对象对应的绘图模式，只勾选它并立即绘制。"""
+
+        if name in self.main_window.pjs:
+            mode = 0
+        elif name in self.main_window.ljs:
+            mode = 1
+        elif name in self.main_window.fs:
+            mode = DRAW_FUNC_INDEX
+        else:
+            return
+        self.draw_mode.blockSignals(True)
+        self.draw_mode.setCurrentIndex(mode)
+        self.draw_mode.blockSignals(False)
+        self.draw_func_panel.setVisible(mode == DRAW_FUNC_INDEX)
+        self.update_draw_objs()
+        self.draw_objs.blockSignals(True)
+        for i in range(self.draw_objs.count()):
+            item = self.draw_objs.item(i)
+            checked = item.data(Qt.ItemDataRole.UserRole) == name
+            item.setCheckState(Qt.CheckState.Checked if checked else Qt.CheckState.Unchecked)
+            self.draw_checked[self.draw_checked_key(item)] = checked
+        self.draw_objs.blockSignals(False)
+        self.draw_objects()
 
     def click_def_del(self):
         """删除定义：同时移除几何类型在 pjs / ljs 中的对象。"""
 
-        # 1. 获取当前对象并检测是否为None
         current = self.def_objs.currentItem()
         if current is None:
-            QMessageBox.warning(self, "Warning", tr("functions", "请先选择要删除的对象"))
+            self.set_status(self.def_status, tr("functions", "请先选择要删除的对象"), True)
             return
-
-        # 2. 判断选中项的层级，获取对象名称
-        parent = current.parent()
-        if parent is None:
-            QMessageBox.warning(self, "Warning", tr("functions", "不能删除类型节点，请选择具体的对象"))
+        if current.parent() is None:
+            self.set_status(self.def_status, tr("functions", "不能删除类型节点，请选择具体的对象"), True)
             return
-        obj = current if parent.parent() is None else parent
-        obj_name = obj.text(0)
+        node = self.def_object_node(current)
+        self.delete_def_object(node.text(0))
 
-        # 3. 从所有对象字典中删除
+    def delete_def_object(self, obj_name):
+        """按名称删除对象并同步列表与下拉框。"""
+
         deleted = False
         for spec in self.def_table.specs:
             if obj_name in spec.store:
@@ -1372,14 +1996,15 @@ class Functions(QWidget, Ui_functions):
             if obj_name in store:
                 del store[obj_name]
                 deleted = True
-
-        # 4. 反馈结果
-        if deleted:
-            QMessageBox.information(self, "Success", tr("functions", "删除成功"))
-            self.update_def_objs()
-            self.refresh_objects()
-        else:
-            QMessageBox.warning(self, "Failed", tr("functions", "删除失败，请检查您选中的是否为对象"))
+        if not deleted:
+            self.set_status(self.def_status, tr("functions", "删除失败，请检查您选中的是否为对象"), True)
+            return
+        if self.def_editing and self.def_editing_name == obj_name:
+            self.set_def_editing(False)
+        self.update_def_objs()
+        self.refresh_objects()
+        self.set_status(self.def_status, tr("functions", "已删除：") + obj_name)
+        self.schedule_draw_redraw()
 
     def update_def_objs(self):
         """更新树状列表（三层结构：类型 → 对象 → 属性）。"""
@@ -1412,6 +2037,9 @@ class Functions(QWidget, Ui_functions):
 
     def preview_def_item(self, item, _column = 0):
         """点击树中的属性行时把该属性值渲染到预览框（类型层与对象层不处理）。"""
+
+        from core.sympify import sympify
+        from sympy import latex
 
         # 1. 只处理第三层（对象 → 属性）
         if item is None or item.parent() is None or item.parent().parent() is None:
@@ -1455,6 +2083,9 @@ class Functions(QWidget, Ui_functions):
 
     def update_def_preview(self):
         """预览当前输入：几何类型预览所构造的对象，其余预览最后一次输入的表达式。"""
+
+        from core.sympify import sympify
+        from sympy import latex
 
         # 1. 取出待预览文本
         spec = self.def_table.spec()
@@ -1501,20 +2132,161 @@ class Functions(QWidget, Ui_functions):
 
         if self.draw_mode.currentIndex() == DRAW_FUNC_INDEX:
             return [(name, None) for name in self.main_window.fs]
-        return [(name, value[0]) for name, value in self.draw_store()[0].items()]
+        objects = (self.main_window.pjs
+                   if self.draw_mode.currentIndex() == 0
+                   else self.main_window.ljs)
+        return [(name, value[0]) for name, value in objects.items()]
+
+    def make_plain_edit(self, parent, name, text):
+        """绘图区的轻量输入框：保存键取对象名，不挂公式 / 缓存区按钮。"""
+
+        edit = QLineEdit(text, parent)
+        edit.setObjectName(name)
+        edit.actions_wired = True
+        return edit
+
+    def build_draw_tools(self):
+        """绘图区附加控件：函数模式的范围与临时表达式、对象列表工具栏与状态行。"""
+
+        self.draw_func_panel = QWidget(self.draw)
+        self.draw_func_panel.setObjectName("draw_func_panel")
+        panel = QGridLayout(self.draw_func_panel)
+        panel.setContentsMargins(0, 0, 0, 0)
+        self.draw_x_label = QLabel(self.draw_func_panel)
+        self.draw_x_range = self.make_plain_edit(self.draw_func_panel, "draw_x_range", "-10, 10")
+        self.draw_y_label = QLabel(self.draw_func_panel)
+        self.draw_y_range = self.make_plain_edit(self.draw_func_panel, "draw_y_range", "-10, 10")
+        self.draw_temp_label = QLabel(self.draw_func_panel)
+        self.draw_temp_expr = self.make_plain_edit(self.draw_func_panel, "draw_temp_expr", "")
+        panel.addWidget(self.draw_x_label, 0, 0)
+        panel.addWidget(self.draw_x_range, 0, 1)
+        panel.addWidget(self.draw_y_label, 0, 2)
+        panel.addWidget(self.draw_y_range, 0, 3)
+        panel.addWidget(self.draw_temp_label, 1, 0)
+        panel.addWidget(self.draw_temp_expr, 1, 1, 1, 3)
+        self.draw_func_panel.setVisible(self.draw_mode.currentIndex() == DRAW_FUNC_INDEX)
+        self.verticalLayout.insertWidget(self.verticalLayout.indexOf(self.draw_draw) + 1,
+                                         self.draw_func_panel)
+
+        self.draw_bar = QWidget(self.draw)
+        self.draw_bar.setObjectName("draw_bar")
+        bar = QHBoxLayout(self.draw_bar)
+        bar.setContentsMargins(0, 0, 0, 0)
+        self.draw_search = self.make_plain_edit(self.draw_bar, "draw_search", "")
+        self.draw_search.setClearButtonEnabled(True)
+        self.draw_search.no_save = True
+        self.draw_all = QPushButton(self.draw_bar)
+        self.draw_invert = QPushButton(self.draw_bar)
+        self.draw_save = QPushButton(self.draw_bar)
+        bar.addWidget(self.draw_search, 1)
+        bar.addWidget(self.draw_all)
+        bar.addWidget(self.draw_invert)
+        bar.addWidget(self.draw_save)
+        self.verticalLayout.insertWidget(self.verticalLayout.indexOf(self.draw_objs), self.draw_bar)
+
+        self.draw_status = QLabel(self.draw)
+        self.draw_status.setWordWrap(True)
+        self.draw_status.setVisible(False)
+        self.verticalLayout.addWidget(self.draw_status)
+
+        self.draw_search.textChanged.connect(self.filter_draw_objs)
+        self.draw_all.clicked.connect(lambda *_args: self.set_visible_draw_checks(True))
+        self.draw_invert.clicked.connect(self.invert_draw_checks)
+        self.draw_save.clicked.connect(self.save_draw_image)
+        self.draw_objs.itemChanged.connect(self.on_draw_item_changed)
+        self.retranslate_extra()
+
+    def retranslate_extra(self):
+        """刷新动态创建控件的文案与最近结果列表。"""
+
+        self.calc_recent_label.setText(tr("functions", "最近结果："))
+        self.draw_x_label.setText(tr("functions", "x范围"))
+        self.draw_y_label.setText(tr("functions", "y范围"))
+        self.draw_temp_label.setText(tr("functions", "临时表达式"))
+        self.draw_temp_expr.setPlaceholderText(tr("functions", "输入表达式参与绘图，如 sin(x)"))
+        self.draw_search.setPlaceholderText(tr("functions", "搜索对象"))
+        self.draw_all.setText(tr("functions", "全选"))
+        self.draw_invert.setText(tr("functions", "反选"))
+        self.draw_save.setText(tr("functions", "另存为图片"))
+        self.refresh_recent_list()
+
+    def draw_checked_key(self, item):
+        """对象勾选状态在记忆表中的键：绘图模式 + 对象名称。"""
+
+        return (self.draw_mode.currentIndex(), item.data(Qt.ItemDataRole.UserRole))
 
     def update_draw_objs(self):
-        """按当前绘图模式刷新可绘制对象列表（默认全部勾选）。"""
+        """按当前绘图模式刷新可绘制对象列表，勾选状态跨模式按名称保留。"""
 
+        mode = self.draw_mode.currentIndex()
+        self.draw_objs.blockSignals(True)
         self.draw_objs.clear()
         for name, category in self.draw_list_entries():
             text = name if category is None else "[{}] {}".format(category, name)
             item = QListWidgetItem(text)
             item.setData(Qt.ItemDataRole.UserRole, name)
             item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
-            item.setCheckState(Qt.CheckState.Checked)
+            checked = self.draw_checked.get((mode, name), True)
+            item.setCheckState(Qt.CheckState.Checked if checked else Qt.CheckState.Unchecked)
             self.draw_objs.addItem(item)
+        self.draw_objs.blockSignals(False)
+        self.filter_draw_objs(self.draw_search.text())
         self.object_snapshot = self.geometry_snapshot()
+
+    def filter_draw_objs(self, text = ""):
+        """按搜索文本过滤对象列表，只隐藏不匹配项，不影响勾选。"""
+
+        query = text.strip().lower()
+        for i in range(self.draw_objs.count()):
+            item = self.draw_objs.item(i)
+            item.setHidden(bool(query) and query not in item.text().lower())
+
+    def set_visible_draw_checks(self, checked):
+        """把当前可见条目的勾选统一设为 checked。"""
+
+        self.draw_objs.blockSignals(True)
+        for i in range(self.draw_objs.count()):
+            item = self.draw_objs.item(i)
+            if item.isHidden():
+                continue
+            item.setCheckState(Qt.CheckState.Checked if checked else Qt.CheckState.Unchecked)
+            self.draw_checked[self.draw_checked_key(item)] = checked
+        self.draw_objs.blockSignals(False)
+        self.schedule_draw_redraw()
+
+    def invert_draw_checks(self, *_args):
+        """反转当前可见条目的勾选状态。"""
+
+        self.draw_objs.blockSignals(True)
+        for i in range(self.draw_objs.count()):
+            item = self.draw_objs.item(i)
+            if item.isHidden():
+                continue
+            checked = item.checkState() != Qt.CheckState.Checked
+            item.setCheckState(Qt.CheckState.Checked if checked else Qt.CheckState.Unchecked)
+            self.draw_checked[self.draw_checked_key(item)] = checked
+        self.draw_objs.blockSignals(False)
+        self.schedule_draw_redraw()
+
+    def on_draw_item_changed(self, item):
+        """勾选变化：记录状态并防抖重绘已有画布。"""
+
+        self.draw_checked[self.draw_checked_key(item)] = item.checkState() == Qt.CheckState.Checked
+        self.schedule_draw_redraw()
+
+    def schedule_draw_redraw(self):
+        """已有画布时在防抖窗口后按当前勾选重绘。"""
+
+        if self.draw_canvas is not None:
+            self.draw_timer.start()
+
+    def on_draw_mode_changed(self, _index):
+        """切换绘图模式后刷新列表与函数模式控件；若已有画布则按新模式当前勾选重绘。"""
+
+        self.draw_func_panel.setVisible(self.draw_mode.currentIndex() == DRAW_FUNC_INDEX)
+        self.update_draw_objs()
+        if self.draw_canvas is not None:
+            self.draw_objects(silent = True)
 
     def populate_draw_combo(self):
         """补齐绘图模式下拉框（.ui 中只有平面 / 立体两项）。"""
@@ -1534,18 +2306,29 @@ class Functions(QWidget, Ui_functions):
         self.draw_canvas = None
         self.draw_toolbar = None
 
-    def draw_objects(self):
-        """绘制列表中勾选的对象：几何模式画几何对象，函数模式画函数图像。"""
+    def draw_objects(self, silent = False):
+        """绘制列表中勾选的对象；构建失败或无可绘制内容时保留原画布。"""
 
-        # 1. 销毁上次的图表
-        self.clear_draw()
-
-        # 2. 函数模式单独处理
-        if self.draw_mode.currentIndex() == DRAW_FUNC_INDEX:
-            self.draw_function_graphs()
+        try:
+            if self.draw_mode.currentIndex() == DRAW_FUNC_INDEX:
+                fig = self.build_function_figure()
+            else:
+                fig = self.build_geometry_figure()
+        except Exception as e:
+            if not silent:
+                self.set_status(self.draw_status, tr("functions", "绘制时出错：\n") + str(e), True)
             return
+        if fig is None:
+            if not silent:
+                self.set_status(self.draw_status, tr("functions", "没有可绘制的对象"))
+            return
+        angles = self.draw_view_angles()
+        self.replace_draw_canvas(fig, angles)
+        self.set_status(self.draw_status, "")
 
-        # 3. 收集勾选的对象
+    def build_geometry_figure(self):
+        """按当前几何模式与勾选对象构建图窗；没有可绘制对象时返回 None。"""
+
         store, painter = self.draw_store()
         objects = []
         for i in range(self.draw_objs.count()):
@@ -1556,27 +2339,28 @@ class Functions(QWidget, Ui_functions):
             if name in store:
                 objects.append((store[name][1], {'label': name}))
         if not objects:
-            return
+            return None
+        return painter(objects, figsize=(6.0, 5.1), dpi=100,
+                       theme=getattr(self.main_window, 'theme', 'light'))
 
-        # 4. 绘制为 matplotlib 图表并嵌入绘图区
-        from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg as FigureCanvas
-        from core.render import attach_plot_toolbar
-        try:
-            fig = painter(objects, figsize=(6.0, 5.1), dpi=100,
-                          theme=getattr(self.main_window, 'theme', 'light'))
-            self.draw_canvas = FigureCanvas(fig)
-            self.draw_toolbar = attach_plot_toolbar(self.draw_layout, self.draw_canvas,
-                                                    self,
-                                                    wheel_zoom=self.draw_mode.currentIndex() == 0)
-            self.draw_layout.addWidget(self.draw_canvas)
-        except Exception as e:
-            self.clear_draw()
-            QMessageBox.warning(self, "Error", tr("functions", "绘制时出错：\n") + str(e))
+    def build_function_figure(self):
+        """按勾选的自定义函数与临时表达式、坐标范围构建图窗。"""
 
-    def draw_function_graphs(self):
-        """绘制列表中勾选的自定义函数图像。"""
+        from core.geometry import draw_functions
+        entries = self.function_draw_entries()
+        if not entries:
+            return None
+        xlim = self.parse_axis_range(self.draw_x_range.text(), (-10.0, 10.0), False)
+        ylim = self.parse_axis_range(self.draw_y_range.text(), None, True)
+        return draw_functions(entries, figsize=(6.0, 5.1), dpi=100,
+                              xlim = xlim, ylim = ylim,
+                              theme=getattr(self.main_window, 'theme', 'light'))
 
-        # 1. 解析勾选的函数表达式（可引用其他自定义函数）
+    def function_draw_entries(self):
+        """解析函数模式待绘制的条目：勾选的已定义函数 + 临时表达式。"""
+
+        from core.sympify import sympify
+
         entries = []
         for i in range(self.draw_objs.count()):
             item = self.draw_objs.item(i)
@@ -1585,37 +2369,103 @@ class Functions(QWidget, Ui_functions):
             name = item.data(Qt.ItemDataRole.UserRole)
             if name not in self.main_window.fs:
                 continue
-            try:
-                expr = sympify(self.main_window.fs[name][1], self.main_window.fs, is_simplify = True)
-            except Exception as e:
-                QMessageBox.warning(self, "Error",
-                                    tr("functions", "绘制时出错：\n") + str(e))
-                return
+            expr = sympify(self.main_window.fs[name][1], self.main_window.fs, is_simplify = True)
             entries.append((name, expr, self.main_window.fs[name][3]))
-        if not entries:
-            return
+        temp = self.draw_temp_expr.text().strip()
+        if temp:
+            expr = sympify(temp, self.main_window.fs, is_simplify = True)
+            if isinstance(expr, str):
+                raise ValueError(tr("functions", "临时表达式无效：") + temp)
+            symbols = sorted(expr.free_symbols, key = str)
+            var = str(symbols[0]) if symbols else "x"
+            entries.append((temp, expr, var))
+        return entries
 
-        # 2. 绘制为 matplotlib 图表并嵌入绘图区
+    def parse_axis_range(self, text, default, auto = False):
+        """解析坐标范围文本「下限, 上限」，支持表达式；留空或 auto 取默认值。"""
+
+        from core.sympify import sympify
+
+        text = text.strip()
+        if not text or text.lower() == "auto":
+            return None if auto else default
+        parts = [part.strip() for part in re.split(r"[,，]", text) if part.strip()]
+        if len(parts) != 2:
+            raise ValueError(tr("functions", "坐标范围格式应为：下限, 上限"))
+        bounds = []
+        for part in parts:
+            try:
+                value = sympify(part, self.main_window.fs)
+            except Exception:
+                value = ""
+            if isinstance(value, str):
+                raise ValueError(tr("functions", "无法计算范围端点：") + part)
+            try:
+                bounds.append(float(value))
+            except Exception:
+                raise ValueError(tr("functions", "无法计算范围端点：") + part)
+        if bounds[0] >= bounds[1]:
+            raise ValueError(tr("functions", "坐标范围下限必须小于上限"))
+        return tuple(bounds)
+
+    def draw_view_angles(self):
+        """当前 3D 画布的视角 (elev, azim)，无 3D 坐标轴时返回 None。"""
+
+        if self.draw_canvas is None:
+            return None
+        try:
+            for ax in self.draw_canvas.figure.axes:
+                if hasattr(ax, "elev") and hasattr(ax, "azim"):
+                    return (ax.elev, ax.azim)
+        except Exception:
+            pass
+        return None
+
+    def replace_draw_canvas(self, fig, angles = None):
+        """用新图窗替换旧画布，并在 3D 情况下沿用旧视角。"""
+
+        if angles is not None:
+            for ax in fig.axes:
+                if hasattr(ax, "view_init"):
+                    try:
+                        ax.view_init(elev = angles[0], azim = angles[1])
+                    except Exception:
+                        pass
+        self.clear_draw()
         from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg as FigureCanvas
         from core.render import attach_plot_toolbar
-        from core.geometry import draw_functions
+        self.draw_canvas = FigureCanvas(fig)
+        self.draw_toolbar = attach_plot_toolbar(self.draw_layout, self.draw_canvas, self,
+                                                wheel_zoom = self.draw_mode.currentIndex() != 1)
+        self.draw_layout.addWidget(self.draw_canvas)
+
+    def save_draw_image(self, *_args):
+        """把当前绘图区的图窗另存为图片文件。"""
+
+        if self.draw_canvas is None:
+            self.set_status(self.draw_status, tr("functions", "尚未绘制图像"), True)
+            return
+        path, _selected = QFileDialog.getSaveFileName(
+            self, tr("functions", "另存为图片"), "plot.png",
+            "PNG (*.png);;PDF (*.pdf);;SVG (*.svg)")
+        if not path:
+            return
         try:
-            fig = draw_functions(entries, figsize=(6.0, 5.1), dpi=100,
-                                 theme=getattr(self.main_window, 'theme', 'light'))
-            self.draw_canvas = FigureCanvas(fig)
-            self.draw_toolbar = attach_plot_toolbar(self.draw_layout, self.draw_canvas,
-                                                    self, wheel_zoom=True)
-            self.draw_layout.addWidget(self.draw_canvas)
+            self.draw_canvas.figure.savefig(path, bbox_inches = "tight")
+            self.set_status(self.draw_status, tr("functions", "图片已保存：") + path)
         except Exception as e:
-            self.clear_draw()
-            QMessageBox.warning(self, "Error", tr("functions", "绘制时出错：\n") + str(e))
+            self.set_status(self.draw_status, tr("functions", "保存图片失败：") + str(e), True)
 
     def set_theme(self, theme):
-        """主题切换后按新配色重绘上次的图表（无绘图时为空操作）。"""
+        """主题切换后按新配色重绘上次的图表，并刷新状态提示配色。"""
 
+        for label in (self.def_status, self.calc_status, self.draw_status):
+            if not label.isHidden():
+                color = self.error_color().name()
+                label.setStyleSheet("color: {};".format(color) if label.styleSheet() else "")
         if self.draw_canvas is not None:
             try:
-                self.draw_objects()
+                self.draw_objects(silent = True)
             except Exception:
                 pass
 
@@ -1627,15 +2477,19 @@ class Functions(QWidget, Ui_functions):
         # 1. 缓存当前类型的输入
         if is_temp:
             self.calc_table.read()
+        self.set_status(self.calc_status, "")
+        self.remember_type("calc", idx, len(CALC_FUNCTION_NAMES))
 
         # 2. 切换类型并重建表格
         self.calc_table.fill(idx, reset = True)
+        self.type_order_timer.start()
 
     def clear_calc_input(self):
         """清空计算区输入表。"""
 
         # 1. 丢弃当前类型的缓存
         self.calc_table.reset()
+        self.set_status(self.calc_status, "")
 
         # 2. 重建表格并写入默认值
         clear_table(self.calc_input)
@@ -1644,13 +2498,17 @@ class Functions(QWidget, Ui_functions):
     def click_calc_calc(self):
         """按计算类型执行运算并渲染结果。"""
 
+        from core.sympify import sympify
+        from sympy import Eq, Rel, latex
+
         # 1. 提取输入的数据
         inputs = [get_cell_text(self.calc_input, i) for i in range(self.calc_input.rowCount())]
 
         # 2. 检查数据是否完整
-        if not all(inputs):
-            QMessageBox.critical(self, "Error", tr("functions", "有参数未输入"), QMessageBox.StandardButton.Ok)
+        if self.calc_table.report_empty():
             return
+        self.set_status(self.calc_status, "")
+        inputs = [value.strip() for value in inputs]
 
         try:
             # 3. 根据计算类型执行运算
@@ -1686,53 +2544,237 @@ class Functions(QWidget, Ui_functions):
             if self.calc_table.index == 5:
                 text = text.replace(':', "=")
             setGraphicsView("", text, self.calc_preview)
-            self.calc_output.setText(output if output is not None else
-                                     (text if as_latex else str(result)))
+            output_text = output if output is not None else (text if as_latex else str(result))
+            self.calc_output.setText(output_text)
             self.calc_value = None if as_latex else result
 
-            # 5. 「保存为」：名称栏已填写则随本次计算自动保存
+            # 5. 记录最近结果并执行「保存为」
+            self.add_history_entry(self.make_history_entry(inputs, as_latex, output_text, text))
             self.save_calc_result()
+            self.schedule_draw_redraw()
 
         # 6. 错误处理
         except Exception as e:
             self.calc_value = None
-            setGraphicsView("", str(e), self.calc_preview)
+            self.set_status(self.calc_status, str(e), True)
             self.calc_output.setText(str(e))
+
+    def make_history_entry(self, inputs, as_latex, output_text, latex_text):
+        """组装一条最近结果记录：类型、输入摘要、LaTeX 与纯文本结果及结果对象。"""
+
+        return {
+            "kind": CALC_FUNCTION_NAMES[self.calc_table.index],
+            "summary": "，".join(inputs),
+            "latex": latex_text,
+            "text": output_text,
+            "value": None if as_latex else self.calc_value,
+        }
+
+    def add_history_entry(self, entry):
+        """写入最近结果列表（去重、置顶、限制条数）并刷新列表显示。"""
+
+        key = (entry["kind"], entry["summary"], entry["text"])
+        self.calc_history = [item for item in self.calc_history
+                             if (item["kind"], item["summary"], item["text"]) != key]
+        self.calc_history.insert(0, entry)
+        del self.calc_history[RECENT_RESULT_LIMIT:]
+        self.refresh_recent_list()
+
+    def refresh_recent_list(self):
+        """重建最近结果列表：无记录时显示禁用占位行。"""
+
+        self.calc_recent.blockSignals(True)
+        self.calc_recent.clear()
+        if not self.calc_history:
+            placeholder = QListWidgetItem(tr("functions", "（暂无最近结果）"))
+            placeholder.setFlags(Qt.ItemFlag.NoItemFlags)
+            self.calc_recent.addItem(placeholder)
+        for entry in self.calc_history:
+            text = "[{}] {} → {}".format(tr("functions", entry["kind"]),
+                                         clip_text(entry["summary"], 18),
+                                         clip_text(entry["text"], 26))
+            item = QListWidgetItem(clip_text(text, 72))
+            item.setToolTip("{}\n{}".format(entry["summary"], entry["text"]))
+            self.calc_recent.addItem(item)
+        self.calc_recent.blockSignals(False)
+
+    def history_entry(self, item):
+        """列表项对应的最近结果记录，占位行或越界时返回 None。"""
+
+        index = self.calc_recent.row(item)
+        if index < 0 or index >= len(self.calc_history):
+            return None
+        return self.calc_history[index]
+
+    def click_recent_item(self, item):
+        """单击最近结果：回填预览、输出框与当前结果对象。"""
+
+        entry = self.history_entry(item)
+        if entry is None:
+            return
+        try:
+            setGraphicsView("", entry["latex"], self.calc_preview)
+        except Exception:
+            pass
+        self.calc_output.setText(entry["text"])
+        self.calc_value = entry["value"]
+
+    def use_recent_item(self, item):
+        """双击最近结果：结果可还原为单个表达式时回填到计算区输入表。"""
+
+        entry = self.history_entry(item)
+        if entry is None:
+            return
+        candidates = result_candidates(entry["value"])
+        if not candidates:
+            self.set_status(self.calc_status, tr("functions", "该结果不是表达式，无法回填"), True)
+            return
+        if len(candidates) > 1:
+            self.set_status(self.calc_status, tr("functions", "该结果包含多个分量，请右键选择分量"), True)
+            return
+        self.fill_calc_expression(str(candidates[0][1]))
+        self.set_status(self.calc_status, tr("functions", "已回填为输入"))
+
+    def fill_calc_expression(self, text):
+        """把一条表达式文本填回「计算」类型的 Sympy 引擎输入表。"""
+
+        self.switch_calc_type(0)
+        self.calc_table.key = (CALC_ENGINE_NAMES[2],)
+        self.calc_table.cache.setdefault(0, {})[self.calc_table.key] = [CALC_ENGINE_NAMES[2], text]
+        self.calc_table.fill(reset = True)
+
+    def show_recent_menu(self, pos):
+        """最近结果右键菜单：复制、存入缓存区、存为函数、送入定义区。"""
+
+        entry = self.history_entry(self.calc_recent.itemAt(pos))
+        if entry is None:
+            return
+        candidates = result_candidates(entry["value"])
+        menu = QMenu(self.calc_recent)
+        act_latex = menu.addAction(tr("functions", "复制 LaTeX"))
+        act_text = menu.addAction(tr("functions", "复制文本"))
+        act_cache = menu.addAction(tr("functions", "存入缓存区"))
+        menu.addSeparator()
+        choices = {}
+        self.add_candidate_actions(menu, tr("functions", "存为函数"), "func", candidates, choices)
+        self.add_candidate_actions(menu, tr("functions", "送入定义区"), "def", candidates, choices)
+        chosen = menu.exec(self.calc_recent.viewport().mapToGlobal(pos))
+        if chosen is None:
+            return
+        if chosen is act_latex:
+            QApplication.clipboard().setText(entry["latex"])
+            self.set_status(self.calc_status, tr("functions", "已复制"))
+        elif chosen is act_text:
+            QApplication.clipboard().setText(entry["text"])
+            self.set_status(self.calc_status, tr("functions", "已复制"))
+        elif chosen is act_cache:
+            lineedit = QLineEdit()
+            lineedit.setText(entry["text"])
+            self.main_window._on_insert_cache(lineedit)
+            lineedit.deleteLater()
+            self.set_status(self.calc_status, tr("functions", "已存入缓存区"))
+        elif id(chosen) in choices:
+            kind, expr = choices[id(chosen)]
+            if kind == "func":
+                self.save_history_expression(expr)
+            else:
+                self.load_into_def(expr)
+
+    def add_candidate_actions(self, menu, title, kind, candidates, choices):
+        """把可保存的表达式分量挂到菜单：单个直接成项，多个收进子菜单。"""
+
+        if not candidates:
+            action = menu.addAction(title)
+            action.setEnabled(False)
+            return
+        if len(candidates) == 1:
+            action = menu.addAction(title)
+            choices[id(action)] = (kind, candidates[0][1])
+            return
+        submenu = menu.addMenu(title)
+        for label, expr in candidates[:20]:
+            text = "{} = {}".format(label, expr) if label else str(expr)
+            action = submenu.addAction(clip_text(text, 40))
+            choices[id(action)] = (kind, expr)
+
+    def free_function_name(self):
+        """函数表下一个可用的默认名称。"""
+
+        base = "f"
+        if base not in self.fs:
+            return base
+        number = 2
+        while base + str(number) in self.fs:
+            number += 1
+        return base + str(number)
+
+    def save_history_expression(self, expr):
+        """把从最近结果中选出的表达式存为自定义函数。"""
+
+        name = self.free_function_name()
+        symbols = sorted(expr.free_symbols, key = str)
+        var = str(symbols[0]) if symbols else "x"
+        self.fs[name] = [name, str(expr), "Reals", var]
+        self.update_def_objs()
+        self.refresh_objects()
+        self.set_status(self.calc_status, tr("functions", "已保存：") + name)
+        self.schedule_draw_redraw()
+
+    def load_into_def(self, expr):
+        """把从最近结果中选出的表达式送入定义区，预填为函数定义。"""
+
+        symbols = sorted(expr.free_symbols, key = str)
+        var = str(symbols[0]) if symbols else "x"
+        self.def_table.read()
+        self.def_type.blockSignals(True)
+        self.def_type.setCurrentIndex(0)
+        self.def_type.blockSignals(False)
+        self.def_table.keys[self.def_table.index] = self.def_table.key
+        self.def_table.index = 0
+        self.def_table.key = self.def_table.initial_key()
+        self.def_table.cache.setdefault(0, {})[self.def_table.key] = [
+            self.free_function_name(), str(expr), "Reals", var
+        ]
+        self.def_table.fill(reset = True, blank_name = False)
+        self.set_def_editing(False)
+        self.set_status(self.def_status, tr("functions", "已送入定义区"))
+        self.set_status(self.calc_status, "")
 
     def save_calc_result(self):
         """把刚算出的结果按「保存为」栏中的名称存为自定义函数。
 
-        名称栏为空表示本次不打算保存，静默跳过；已填写但保存不了时，分别按
-        「结果不是表达式」与「名称已被占用」给出具体原因。
+        名称栏为空表示本次不打算保存，静默跳过；结果可能来自解集或元组等
+        结构，仅在可提取出唯一表达式分量时保存，多分量时提示从最近结果选取。
         """
-
-        from sympy import Expr
 
         # 1. 未填名称则不处理
         name = self.calc_result.text().strip()
         if not name:
             return
 
-        # 2. 结果不是表达式（几何对象、方程组解、Latex 代码等）
-        if self.calc_value is None or not isinstance(self.calc_value, Expr):
-            QMessageBox.critical(self, "Error",
-                                 tr("functions", "该结果不是表达式，无法保存为函数"),
-                                 QMessageBox.StandardButton.Ok)
+        # 2. 结果无法提取表达式分量
+        candidates = result_candidates(self.calc_value)
+        if not candidates:
+            self.set_status(self.calc_status, tr("functions", "该结果不是表达式，无法保存为函数"), True)
             return
 
-        # 3. 名称已被占用
+        # 3. 分量不唯一时保留输入并提示
+        if len(candidates) > 1:
+            self.set_status(self.calc_status, tr("functions", "该结果包含多个分量，请右键选择分量"), True)
+            return
+
+        # 4. 名称已被占用
         if name in self.fs:
-            QMessageBox.critical(self, "Error",
-                                 tr("functions", "名称已存在，请更换：") + name,
-                                 QMessageBox.StandardButton.Ok)
+            self.set_status(self.calc_status, tr("functions", "名称已存在，请更换：") + name, True)
             return
 
-        # 4. 以结果的自由符号（缺省 x）作为自变量存入函数表
-        symbols = sorted(self.calc_value.free_symbols, key = str)
+        # 5. 以结果的自由符号（缺省 x）作为自变量存入函数表
+        expr = candidates[0][1]
+        symbols = sorted(expr.free_symbols, key = str)
         var = str(symbols[0]) if symbols else "x"
-        self.fs[name] = [name, str(self.calc_value), "Reals", var]
+        self.fs[name] = [name, str(expr), "Reals", var]
 
-        # 5. 同步定义区各处列表
+        # 6. 同步定义区各处列表
         self.update_def_objs()
         self.refresh_objects()
         self.calc_result.clear()
@@ -1745,7 +2787,8 @@ class Functions(QWidget, Ui_functions):
         精度上下文内取出，与「计算」标签页一致。
         """
 
-        from sympy import radsimp
+        from core.sympify import sympify
+        from sympy import latex, radsimp
         engine, expr = inputs[0], inputs[1]
 
         if engine == CALC_ENGINE_NAMES[0]:
@@ -1787,6 +2830,8 @@ class Functions(QWidget, Ui_functions):
         """
 
         from core.algebra import solve_sanjiaoxing
+        from core.sympify import sympify
+        from sympy import latex
 
         # 1. 解析三组条件
         angles, sides = {}, {}
@@ -1839,6 +2884,8 @@ class Functions(QWidget, Ui_functions):
 
         count = int_value(inputs[0])
         from core.algebra import solve_fangchengzu, solve_budengshizu
+        from core.sympify import sympify
+        from sympy import Eq, Rel, Symbol
         try:
             if self.calc_table.index == 5:
                 equations = [Eq(sympify(inputs[2 + 2 * i], self.fs), sympify(inputs[3 + 2 * i], self.fs))

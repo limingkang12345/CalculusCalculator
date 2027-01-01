@@ -19,10 +19,6 @@
   <property name="windowTitle">
    <string>CalculusCalculator</string>
   </property>
-  <property name="windowIcon">
-   <iconset>
-    <normaloff>../favicon.ico</normaloff>../favicon.ico</iconset>
-  </property>
   <property name="toolButtonStyle">
    <enum>Qt::ToolButtonStyle::ToolButtonIconOnly</enum>
   </property>

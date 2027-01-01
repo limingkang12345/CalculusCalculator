@@ -27,7 +27,11 @@
     <script src="python_compressed.js"></script>
     <script src="blocks_compressed.js"></script>
     <script src="blocks.js"></script>
-    <script src="qwebchannel.js"></script>
+    <script>
+      if (!window.qtwebview) {
+        document.write('<script src="qwebchannel.js"><\/script>');
+      }
+    </script>
     <!-- Blockly 暗色主题（@blockly/theme-dark，注册为 Blockly.Themes["dark"]） -->
     <script src="theme-dark/dist/index.js"></script>
 
@@ -38,8 +42,32 @@
         svg: { fontCache: 'global' },
         startup: { typeset: false }
       };
+      window.ensureMathJax = function() {
+        if (window.MathJax && MathJax.startup && MathJax.startup.promise) {
+          return MathJax.startup.promise;
+        }
+        if (window.__mathJaxPromise) {
+          return window.__mathJaxPromise;
+        }
+        window.__mathJaxPromise = new Promise(function(resolve, reject) {
+          var script = document.createElement('script');
+          script.src = '../assets/mathjax/es5/tex-svg.js';
+          script.onload = function() {
+            if (window.MathJax && MathJax.startup && MathJax.startup.promise) {
+              MathJax.startup.promise.then(resolve, reject);
+            } else {
+              reject(new Error('MathJax init failed'));
+            }
+          };
+          script.onerror = function() {
+            window.__mathJaxPromise = null;
+            reject(new Error('MathJax load failed'));
+          };
+          document.head.appendChild(script);
+        });
+        return window.__mathJaxPromise;
+      };
     </script>
-    <script src="../assets/mathjax/es5/tex-svg.js"></script>
 
     <style>
       :root {
@@ -639,11 +667,13 @@
       }
       var html = '<table class="data-table"><thead><tr>';
       html += '<th>' + i18n('nameCol') + '</th><th>' + i18n('valueCol') + '</th></tr></thead><tbody>';
+      var hasLatex = false;
       Object.keys(entries).forEach(function(name) {
         var entry = normalizeOutputEntry(entries[name]);
         html += '<tr><td>' + escapeHtml(name) + '</td><td>';
         if (renderLatex && entry.latex && entry.text) {
           html += '\\(' + escapeHtml(entry.text) + '\\)';
+          hasLatex = true;
         } else {
           html += escapeHtml(entry.text);
         }
@@ -651,8 +681,10 @@
       });
       html += '</tbody></table>';
       container.innerHTML = html;
-      if (renderLatex && window.MathJax && window.MathJax.typesetPromise) {
-        MathJax.typesetPromise([container]).catch(function() {});
+      if (hasLatex) {
+        window.ensureMathJax().then(function() {
+          return MathJax.typesetPromise([container]);
+        }).catch(function() {});
       }
     }
 
@@ -1318,6 +1350,10 @@
 
     // 初始化完成，隐藏加载遮罩
     hideOverlay();
+
+    setTimeout(function() {
+      window.ensureMathJax().catch(function() {});
+    }, 300);
 
     console.log('✅ Blockly 工作区已成功加载，当前语言：中文');
   </script>

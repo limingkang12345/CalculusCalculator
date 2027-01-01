@@ -192,6 +192,44 @@ def save_theme(theme):
     _write_settings(data)
 
 
+def load_area_sizes():
+    """读取功能集成页三区宽度；无记录或格式不符时返回 None。"""
+    sizes = _read_settings().get("area_sizes")
+    if (isinstance(sizes, list) and len(sizes) == 3
+            and all(isinstance(s, int) and not isinstance(s, bool) and s > 0 for s in sizes)):
+        return list(sizes)
+    return None
+
+
+def save_area_sizes(sizes):
+    """保存功能集成页三区宽度到持久化设置（合并历史设置）。"""
+    data = _read_settings()
+    data["area_sizes"] = [int(s) for s in sizes]
+    _write_settings(data)
+
+
+def load_recent_types(name):
+    """读取功能集成页某下拉框最近用到的类型下标列表。"""
+    data = _read_settings().get("recent_types")
+    if not isinstance(data, dict):
+        return []
+    values = data.get(name)
+    if not isinstance(values, list):
+        return []
+    return [v for v in values if isinstance(v, int) and not isinstance(v, bool)]
+
+
+def save_recent_types(name, values):
+    """保存功能集成页某下拉框最近用到的类型下标列表。"""
+    data = _read_settings()
+    recent = data.get("recent_types")
+    if not isinstance(recent, dict):
+        recent = {}
+    recent[name] = [int(v) for v in values]
+    data["recent_types"] = recent
+    _write_settings(data)
+
+
 def default_save_filters():
     """存档过滤设置的默认值：全部勾选（与设置页列表顺序一致）。"""
     return {key: True for key in SAVE_FILTER_KEYS}
