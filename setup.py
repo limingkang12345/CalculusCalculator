@@ -32,7 +32,8 @@ files = I18N_FILES + ASSETS_FILES + BLOCKLY_FILES + ICON_FILES
 target = Executable(
     script="run.py",
     base="gui",
-    icon="favicon.ico"
+    icon="favicon.ico",
+    target_name="CalculusCalculator.exe"
 )
 
 
