@@ -1,0 +1,260 @@
+<!DOCTYPE html>
+<html lang="@@LANG@@" class="@@BODY_CLASS@@" style="color-scheme: @@COLOR_SCHEME@@">
+<head>
+<meta charset="utf-8">
+<script>window.MathJax = {
+  tex: {displayMath: [['$$', '$$']]},
+  svg: {fontCache: 'local'},
+  startup: {typeset: false}
+};</script>
+@@MATHJAX_LOADER@@
+<script src="qrc:///qtwebchannel/qwebchannel.js"></script>
+<style>
+  @@THEME_CSS@@
+  html, body {margin: 0; height: 100%; background: var(--bg); overflow: hidden;}
+  #stage {
+    height: 100vh; box-sizing: border-box; padding: 18px;
+    display: flex; align-items: center; justify-content: center; overflow: auto;
+  }
+  #stage::-webkit-scrollbar {width: 10px; height: 10px;}
+  #stage::-webkit-scrollbar-thumb {
+    background: #c3c8cf; border-radius: 5px;
+  }
+  #stage::-webkit-scrollbar-thumb:hover {background: #a2a8b0;}
+  #formula {font-size: 34px; color: var(--ink); text-align: center;}
+  svg {color: var(--ink);}
+  g[id*="__l0-"] {color: var(--l0);}
+  g[id*="__l1-"] {color: var(--l1);}
+  g[id*="__l2-"] {color: var(--l2);}
+  g[id*="__l3-"] {color: var(--l3);}
+  g[id*="__l"] {cursor: pointer;}
+  #formula.error {
+    color: var(--danger); font: 14px/1.6 "Microsoft YaHei", sans-serif;
+    white-space: pre-wrap; max-width: 520px;
+  }
+  #selection-box {
+    position: fixed; display: none; pointer-events: none; z-index: 20;
+    border: 1.5px dashed var(--accent); border-radius: 6px; box-sizing: border-box;
+  }
+  #selection-tag {
+    position: fixed; display: none; pointer-events: none; z-index: 21;
+    padding: 2px 7px; border-radius: 4px; background: var(--card-bg);
+    border: 1px solid currentColor;
+    font: 12px/1.4 "Microsoft YaHei", sans-serif; white-space: nowrap;
+  }
+</style>
+<style id="scrollbar-theme"></style>
+</head>
+<body class="@@BODY_CLASS@@">
+<div id="stage" class="@@BODY_CLASS@@"><div id="formula"></div></div>
+<div id="selection-box"></div>
+<div id="selection-tag"></div>
+<script>
+const T = @@I18N@@;
+const SVG_NS = 'http://www.w3.org/2000/svg';
+let nodeMeta = {};
+let selectedId = null;
+let hoverNode = null;
+let hoverRect = null;
+
+function nodeTag(meta) {
+  const type = meta.type || T.node;
+  const depth = (meta.depth === undefined ? '?' : meta.depth);
+  return T.node_layer.replace('{type}', type).replace('{depth}', depth);
+}
+
+function hideSelection() {
+  document.getElementById('selection-box').style.display = 'none';
+  document.getElementById('selection-tag').style.display = 'none';
+}
+
+function clearSelection(notify) {
+  selectedId = null;
+  hideSelection();
+  if (notify && window.bridge && window.bridge.clear) {
+    try { window.bridge.clear(); } catch (err) {}
+  }
+}
+
+function setHover(group) {
+  if (group === hoverNode) return;
+  if (!group || !group.__hitBox) {
+    if (hoverRect) hoverRect.remove();
+    hoverNode = null;
+    return;
+  }
+  if (!hoverRect) {
+    hoverRect = document.createElementNS(SVG_NS, 'rect');
+    hoverRect.setAttribute('fill-opacity', '0.08');
+    hoverRect.setAttribute('pointer-events', 'none');
+  }
+  hoverRect.setAttribute('fill', themeValue('--hover-fill', '#000000'));
+  const area = group.__hitBox;
+  hoverRect.setAttribute('x', area.x);
+  hoverRect.setAttribute('y', area.y);
+  hoverRect.setAttribute('width', area.width);
+  hoverRect.setAttribute('height', area.height);
+  hoverRect.setAttribute('rx', 4 * (group.__unitsPerPx || 1));
+  const first = group.firstChild;
+  const anchor = (first && first.classList && first.classList.contains('hit-area'))
+    ? first.nextSibling : first;
+  group.insertBefore(hoverRect, anchor);
+  hoverNode = group;
+}
+
+function themeValue(name, fallback) {
+  const value = getComputedStyle(document.body).getPropertyValue(name);
+  return (value || '').trim() || fallback;
+}
+
+function applyScrollbarTheme() {
+  const thumb = themeValue('--scroll-thumb', '#c3c8cf');
+  const hover = themeValue('--scroll-thumb-hover', '#a2a8b0');
+  document.getElementById('scrollbar-theme').textContent =
+    '#stage::-webkit-scrollbar-thumb{background:' + thumb + ';border-radius:5px}' +
+    '#stage::-webkit-scrollbar-thumb:hover{background:' + hover + '}';
+  const scroller = document.getElementById('stage');
+  if (scroller) {
+    scroller.style.overflow = 'hidden';
+    void scroller.offsetHeight;
+    scroller.style.overflow = '';
+  }
+}
+
+function setTheme(theme) {
+  const dark = theme === 'dark';
+  document.body.classList.toggle('dark', dark);
+  document.documentElement.classList.toggle('dark', dark);
+  document.documentElement.style.colorScheme = dark ? 'dark' : 'light';
+  document.getElementById('stage').classList.toggle('dark', dark);
+  applyScrollbarTheme();
+  setHover(null);
+  if (selectedId) selectById(selectedId);
+}
+
+function installHitAreas() {
+  const host = document.getElementById('formula');
+  const svg = host.querySelector('svg');
+  if (!svg) return;
+  host.querySelectorAll('.hit-area').forEach(function (rect) { rect.remove(); });
+  const viewBox = svg.viewBox.baseVal;
+  const svgRect = svg.getBoundingClientRect();
+  const unitsPerPx = (viewBox && svgRect.width) ? viewBox.width / svgRect.width : 1;
+  const pad = 5 * unitsPerPx;
+  const groups = Array.from(host.querySelectorAll('g[id]')).filter(function (group) {
+    return group.id.indexOf('__l') >= 0;
+  });
+  const boxes = [];
+  for (const group of groups) {
+    let box = null;
+    try { box = group.getBBox(); } catch (err) { box = null; }
+    boxes.push([group, box]);
+  }
+  for (const [group, box] of boxes) {
+    if (!box || !isFinite(box.width) || !isFinite(box.height)) continue;
+    if (box.width <= 0 || box.height <= 0) continue;
+    const area = {
+      x: box.x - pad, y: box.y - pad,
+      width: box.width + 2 * pad, height: box.height + 2 * pad
+    };
+    group.__hitBox = area;
+    group.__padPx = 5;
+    group.__unitsPerPx = unitsPerPx;
+    const rect = document.createElementNS(SVG_NS, 'rect');
+    rect.setAttribute('class', 'hit-area');
+    rect.setAttribute('x', area.x);
+    rect.setAttribute('y', area.y);
+    rect.setAttribute('width', area.width);
+    rect.setAttribute('height', area.height);
+    rect.setAttribute('fill', 'transparent');
+    rect.setAttribute('pointer-events', 'all');
+    group.insertBefore(rect, group.firstChild);
+  }
+}
+
+function selectNode(group) {
+  const id = group.id;
+  const meta = nodeMeta[id] || {};
+  const padPx = group.__padPx || 0;
+  const raw = group.getBoundingClientRect();
+  const rect = {
+    left: raw.left + padPx, top: raw.top + padPx,
+    width: raw.width - 2 * padPx, height: raw.height - 2 * padPx
+  };
+  rect.right = rect.left + rect.width;
+  rect.bottom = rect.top + rect.height;
+  const color = getComputedStyle(group).color || '#0969da';
+  const box = document.getElementById('selection-box');
+  const tag = document.getElementById('selection-tag');
+  box.style.display = 'block';
+  box.style.left = (rect.left - 5) + 'px';
+  box.style.top = (rect.top - 5) + 'px';
+  box.style.width = (rect.width + 10) + 'px';
+  box.style.height = (rect.height + 10) + 'px';
+  box.style.borderColor = color;
+  box.style.background = 'transparent';
+  tag.style.display = 'block';
+  tag.style.color = color;
+  tag.textContent = nodeTag(meta);
+  const above = rect.top - 28;
+  tag.style.left = Math.max(4, rect.left) + 'px';
+  tag.style.top = (above > 4 ? above : rect.bottom + 8) + 'px';
+  selectedId = id;
+  if (window.bridge && window.bridge.select) {
+    try { window.bridge.select(id); } catch (err) {}
+  }
+}
+
+function selectById(id) {
+  const group = document.getElementById(id);
+  if (group) selectNode(group);
+}
+
+document.addEventListener('click', function (event) {
+  const target = event.target;
+  const group = target && target.closest ? target.closest('g[id*="__l"]') : null;
+  if (group) {
+    selectNode(group);
+  } else {
+    clearSelection(true);
+  }
+});
+document.addEventListener('mousemove', function (event) {
+  const target = event.target;
+  const group = target && target.closest ? target.closest('g[id*="__l"]') : null;
+  setHover(group);
+});
+window.addEventListener('scroll', hideSelection, true);
+
+function setupBridge() {
+  if (window.QWebChannel && window.qt && qt.webChannelTransport) {
+    new QWebChannel(qt.webChannelTransport, function (channel) {
+      window.bridge = channel.objects.bridge;
+    });
+  }
+}
+
+function renderFormula(source, meta) {
+  nodeMeta = meta || {};
+  const host = document.getElementById('formula');
+  clearSelection(false);
+  setHover(null);
+  host.classList.remove('error');
+  host.textContent = '$$' + source + '$$';
+  return window.ensureMathJax()
+    .then(function () { return MathJax.typesetPromise([host]); })
+    .then(function () { installHitAreas(); })
+    .catch(function (err) {
+      host.classList.add('error');
+      host.textContent = String(err);
+    });
+}
+
+setupBridge();
+applyScrollbarTheme();
+setTimeout(function () {
+  window.ensureMathJax().catch(function () {});
+}, 300);
+</script>
+</body>
+</html>
