@@ -3,7 +3,6 @@ from sympy import sympify as sympify_sympy
 from sympy import Symbol, simplify, radsimp, Basic as SympyBasic
 from sympy.core.sympify import SympifyError
 from latex2sympy2_extended import latex2sympy
-from PySide6.QtWidgets import QMessageBox
 
 def _preprocess_func_calls(expr_str, fs):
     """预处理函数调用表达式，将 f(arg) 形式替换为函数体表达式

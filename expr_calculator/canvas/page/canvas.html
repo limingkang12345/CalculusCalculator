@@ -1,0 +1,2678 @@
+<!DOCTYPE html>
+<html lang="@@LANG@@" class="@@BODY_CLASS@@" style="color-scheme: @@COLOR_SCHEME@@">
+<head>
+<meta charset="utf-8">
+<script>window.MathJax = {
+  tex: {displayMath: [['$$', '$$']]},
+  svg: {fontCache: 'local'},
+  options: {enableMenu: false},
+  startup: {typeset: false}
+};</script>
+@@MATHJAX_LOADER@@
+<script src="qrc:///qtwebchannel/qwebchannel.js"></script>
+<style>
+  @@THEME_CSS@@
+  html, body {margin: 0; padding: 0; height: 100%; background: var(--bg); overflow: hidden;}
+  #storage-panel {
+    position: absolute; left: 0; top: 0; bottom: 0; width: 260px;
+    overflow: auto; box-sizing: border-box; padding: 10px 12px;
+    background: var(--bg); border-right: 1px solid var(--grid);
+    font: 12px "Microsoft YaHei", sans-serif; color: var(--ink);
+  }
+  #storage-head {
+    position: sticky; top: -10px; z-index: 3; margin: -10px -12px 8px;
+    padding: 10px 12px 8px; background: var(--bg);
+    border-bottom: 1px solid var(--grid);
+  }
+  #storage-title {font-weight: 600; font-size: 13px;}
+  #storage-hint {color: var(--hint); font-size: 11px; margin-top: 2px;}
+  #storage-filter {
+    margin-top: 6px; width: 100%; box-sizing: border-box;
+    padding: 4px 8px; border: 1px solid var(--grid); border-radius: 6px;
+    background: var(--bg); color: var(--ink);
+    font: 12px "Microsoft YaHei", sans-serif;
+  }
+  #storage-list {display: flex; flex-direction: column; gap: 6px;}
+  .storage-item {
+    position: relative;
+    padding: 6px 26px 6px 8px; border-radius: 8px; border: 1px solid var(--card-border);
+    background: var(--card-bg); cursor: pointer;
+    font-size: 16px; color: var(--ink);
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  .storage-item:hover {border-color: var(--accent); background: var(--btn-hover-bg);}
+  .storage-item-body {overflow: hidden; text-overflow: ellipsis;}
+  .storage-item-delete {
+    position: absolute; right: 4px; top: 50%; transform: translateY(-50%);
+    width: 18px; height: 18px; padding: 0; border: 0; border-radius: 4px;
+    display: flex; align-items: center; justify-content: center;
+    background: transparent; color: var(--hint);
+    font: 14px/1 "Microsoft YaHei", sans-serif; cursor: pointer;
+  }
+  .storage-item-delete:hover {background: var(--danger-bg); color: var(--danger);}
+  #canvas-wrap {
+    position: absolute; left: 260px; right: 0; top: 0; bottom: 0;
+    overflow: auto; padding: 16px; box-sizing: border-box;
+  }
+  #canvas-wrap::-webkit-scrollbar {width: 10px; height: 10px;}
+  #canvas-wrap::-webkit-scrollbar-thumb {
+    background: #c3c8cf; border-radius: 5px;
+  }
+  #canvas-wrap::-webkit-scrollbar-thumb:hover {background: #a2a8b0;}
+  #canvas {
+    position: relative; width: 2200px; height: 1400px;
+    font-size: 42px;
+    background-image: radial-gradient(var(--grid) 1px, transparent 1px);
+    background-size: 24px 24px;
+  }
+  #empty-hint {
+    position: absolute; left: 40px; top: 40px; color: var(--hint);
+    font: 14px/1.9 "Microsoft YaHei", sans-serif; pointer-events: none;
+  }
+  .math-item {
+    position: absolute; box-sizing: border-box; z-index: 1;
+    display: flex; flex-direction: column; align-items: stretch;
+    row-gap: 0.12em;
+    padding: 0.24em 0.3em 0.22em; background: var(--card-bg);
+    border: 1px solid var(--card-border); border-radius: 12px;
+    box-shadow: var(--card-shadow);
+    line-height: 1.2;
+    min-width: 0;
+  }
+  .card-top, .card-foot {
+    display: flex; align-items: center; gap: 0.14em; min-width: 0;
+  }
+  .group-box {
+    position: absolute; box-sizing: border-box; z-index: 0;
+    border-radius: 16px;
+    background: rgba(128, 128, 128, 0.045);
+    background: color-mix(in srgb, var(--group-color, var(--accent)) 6%, transparent);
+    border: 1px solid rgba(128, 128, 128, 0.16);
+    border-color: color-mix(in srgb, var(--group-color, var(--accent)) 28%, transparent);
+    pointer-events: none;
+  }
+  .group-box-label {
+    position: absolute; left: 12px; top: 8px; height: 18px;
+    display: flex; align-items: center; gap: 6px;
+    font-family: "Microsoft YaHei", sans-serif;
+    font-size: clamp(11px, 0.26em, 16px); line-height: 18px;
+    color: var(--muted); white-space: nowrap;
+    pointer-events: auto; cursor: pointer; user-select: none;
+  }
+  .group-box-label:hover {color: var(--ink);}
+  .math-item.group-dim, .group-box.group-dim {opacity: 0.24;}
+  .math-item.group-hover {border-color: var(--group-color, var(--accent));}
+  .group-box.group-hover {border-color: var(--group-color, var(--accent));}
+  .math-item.pinned::before {
+    content: attr(data-pin-label);
+    position: absolute; left: 18px; top: -9px; z-index: 11;
+    height: 16px; line-height: 16px; padding: 0 6px;
+    border-radius: 999px; background: var(--accent);
+    color: var(--badge-ink-on-accent);
+    font: 10px/16px "Microsoft YaHei", sans-serif;
+    white-space: nowrap; pointer-events: none;
+  }
+  .free-mode .math-item.pinned::before {display: none;}
+  #link-layer {
+    position: absolute; left: 0; top: 0; width: 100%; height: 100%;
+    z-index: 2; pointer-events: none; overflow: visible;
+  }
+  #link-layer > path {
+    fill: none; stroke-width: 1.4; stroke-opacity: 0.5;
+    stroke-dasharray: 4 3; stroke-linecap: round;
+  }
+  .snap-guide {
+    position: fixed; display: none; z-index: 55;
+    background: var(--accent); opacity: 0.65; pointer-events: none;
+  }
+  #snap-guide-v {width: 1px;}
+  #snap-guide-h {height: 1px;}
+  .group-box-dot {
+    width: 7px; height: 7px; border-radius: 50%;
+    background: var(--group-color, var(--accent)); display: inline-block;
+  }
+  .math-item::after {
+    content: ''; position: absolute; left: 14px; right: 14px; top: 0; height: 3px;
+    border-radius: 0 0 3px 3px; background: var(--group-color, transparent);
+  }
+  .math-item.group-active {
+    border-color: var(--group-color, var(--accent));
+    box-shadow: 0 0 0 2px var(--accent-soft), var(--card-shadow);
+  }
+  .card-origin {
+    flex: 1 1 0; min-width: 3em;
+    font-family: "Microsoft YaHei", sans-serif;
+    font-size: clamp(8px, 0.23em, 20px); line-height: 1.25; color: var(--hint);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    pointer-events: none;
+  }
+  .math-item.collapsed .card-origin {display: none;}
+  .card-guard {
+    flex: 0 0 auto; min-width: 0; max-width: 24em;
+    font-family: "Microsoft YaHei", sans-serif;
+    font-size: clamp(8px, 0.23em, 20px); line-height: 1.25; color: var(--hint);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    pointer-events: none;
+  }
+  .math-item.collapsed .card-guard {display: none;}
+  .card-note.failed {color: var(--danger); border-color: var(--danger);}
+  .math-item.dragging {
+    box-shadow: var(--card-shadow-drag);
+    border-color: var(--muted);
+  }
+  .math-item.collision {
+    border-color: var(--danger); background: var(--danger-bg);
+  }
+  .drag-handle {
+    position: absolute; left: -10px; top: -10px;
+    width: 20px; height: 20px; border-radius: 50%;
+    border: 1.5px solid var(--l0); background: var(--handle-bg); color: var(--l0);
+    display: flex; align-items: center; justify-content: center;
+    font-size: 12px; line-height: 1; cursor: grab; user-select: none;
+    z-index: 10; opacity: 0.7;
+  }
+  .drag-handle:hover {opacity: 1; background: var(--danger-bg);}
+  .math-item.dragging .drag-handle {cursor: grabbing;}
+  .card-note {
+    flex: 0 0 auto; max-width: 9em;
+    padding: 0.08em 0.5em; border-radius: 999px;
+    background: var(--note-bg); border: 1px solid var(--card-border);
+    color: var(--muted); font-family: "Microsoft YaHei", sans-serif;
+    font-size: clamp(8px, 0.24em, 22px); line-height: 1.3;
+    pointer-events: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .card-actions {
+    flex: 0 0 auto;
+    display: flex; align-items: center; gap: 0.08em;
+  }
+  .card-button {
+    border: 1px solid var(--card-border); border-radius: 5px;
+    background: transparent; color: var(--muted);
+    font-family: "Microsoft YaHei", sans-serif;
+    font-size: clamp(9px, 0.27em, 26px); line-height: 1.25;
+    padding: 0.16em 0.5em; cursor: pointer; user-select: none;
+    white-space: nowrap;
+  }
+  .card-button:hover {
+    background: var(--btn-hover-bg); border-color: var(--btn-border);
+    color: var(--btn-hover-ink);
+  }
+  .card-button.delete:hover {background: var(--danger-bg); border-color: var(--danger); color: var(--danger);}
+  .math-item.selected {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 2px var(--accent-soft), var(--card-shadow);
+  }
+  .card-title {
+    flex: 1 1 auto; min-width: 0; max-width: 12em;
+    font-family: "Microsoft YaHei", sans-serif;
+    font-size: clamp(9px, 0.27em, 24px); line-height: 1.35; color: var(--muted);
+    margin: 0; white-space: nowrap;
+    overflow: hidden; text-overflow: ellipsis; cursor: text;
+  }
+  .card-title:empty::before {content: "@@TITLE_PLACEHOLDER@@"; color: var(--placeholder);}
+  .title-input {
+    font: inherit; color: var(--ink);
+    border: 1px solid var(--accent); border-radius: 4px;
+    background: var(--card-bg);
+    padding: 0 4px; width: 10em; max-width: 100%; box-sizing: border-box; outline: none;
+  }
+  .math-item.collapsed {
+    display: flex; flex-direction: row; align-items: center; min-width: 0;
+    row-gap: 0; padding: 0.18em 0.34em; border-radius: 10px; box-shadow: none;
+    background: var(--collapsed-bg); font-size: 0.66em;
+  }
+  .math-item.collapsed .card-top,
+  .math-item.collapsed .card-foot {display: contents;}
+  .math-item.collapsed .card-title {
+    display: block; order: 1; flex: 0 0 auto; margin: 0 10px 0 0;
+    font-size: clamp(9px, 0.34em, 22px);
+    max-width: 160px;
+  }
+  .math-item.collapsed .card-title:empty::before {content: none;}
+  .math-item.collapsed .item-content {
+    position: relative; display: block; order: 2; flex: 0 0 auto; color: var(--ink);
+  }
+  .math-item.collapsed .drag-handle {
+    left: -9px; top: -9px; width: 18px; height: 18px;
+    border-width: 1px; font-size: 11px;
+  }
+  .math-item.collapsed .card-note {
+    position: static; display: block; order: 3; flex: 0 0 auto; margin-left: 8px;
+    font-size: clamp(8px, 0.32em, 20px);
+    border-color: var(--card-border);
+  }
+  .math-item.collapsed .card-actions {
+    position: static; display: inline-flex; order: 4; margin-left: 6px;
+  }
+  .math-item.collapsed .card-actions .card-button {display: none;}
+  .math-item.collapsed .card-actions .card-button.collapse {
+    display: inline-block; padding: 0.08em 0.35em; border: none;
+    background: transparent; color: var(--hint);
+    font-size: clamp(9px, 0.34em, 22px);
+  }
+  .math-item.collapsed .card-actions .card-button.collapse:hover {
+    background: var(--btn-hover-bg); color: var(--btn-hover-ink);
+  }
+  .math-item.collapsed svg,
+  .math-item.collapsed g[id*="__l0-"],
+  .math-item.collapsed g[id*="__l1-"],
+  .math-item.collapsed g[id*="__l2-"],
+  .math-item.collapsed g[id*="__l3-"] {color: var(--ink);}
+  .item-content {
+    position: relative; color: var(--ink); display: block;
+    flex: 0 0 auto; min-width: 0; line-height: 0;
+  }
+  .math-item .item-content mjx-container {
+    display: block !important; margin: 0 !important; text-align: left !important;
+  }
+  .math-item .item-content mjx-container > svg {display: block;}
+  .item-content.error {
+    color: var(--danger); font: 14px/1.6 "Microsoft YaHei", sans-serif;
+    white-space: pre-wrap; max-width: 520px;
+  }
+  .action-layer {
+    position: absolute; inset: 0; z-index: 6; pointer-events: none;
+  }
+  .action-hit {position: absolute; pointer-events: auto; cursor: pointer;}
+  svg {color: var(--ink);}
+  g[id*="__l0-"] {color: var(--l0);}
+  g[id*="__l1-"] {color: var(--l1);}
+  g[id*="__l2-"] {color: var(--l2);}
+  g[id*="__l3-"] {color: var(--l3);}
+  g[id*="__l"] {cursor: pointer;}
+  #selection-box {
+    position: fixed; display: none; pointer-events: none; z-index: 20;
+    border: 1.5px dashed var(--accent); border-radius: 6px;
+    box-sizing: border-box;
+  }
+  #selection-tag {
+    position: fixed; display: none; pointer-events: none; z-index: 21;
+    padding: 2px 7px; border-radius: 4px; background: var(--card-bg);
+    border: 1px solid currentColor;
+    font: 12px/1.4 "Microsoft YaHei", sans-serif;
+    white-space: nowrap;
+  }
+  #node-handle {
+    position: fixed; display: none; width: 20px; height: 20px;
+    border-radius: 50%; background: var(--handle-bg); border: 1.5px solid var(--accent);
+    color: var(--accent); align-items: center; justify-content: center;
+    font-size: 12px; line-height: 1; cursor: grab; z-index: 25;
+    user-select: none; box-shadow: var(--card-shadow);
+  }
+  #node-handle:hover {background: var(--btn-hover-bg);}
+  #transform-button {
+    position: fixed; display: none; width: 20px; height: 20px;
+    border-radius: 50%; background: var(--handle-bg); border: 1.5px solid var(--accent);
+    color: var(--accent); align-items: center; justify-content: center;
+    font-size: 11px; line-height: 1; cursor: pointer; z-index: 25;
+    user-select: none; box-shadow: var(--card-shadow);
+  }
+  #transform-button:hover {background: var(--btn-hover-bg);}
+  #action-badge {
+    position: fixed; display: none; z-index: 30;
+    padding: 3px 9px; border-radius: 999px;
+    background: var(--badge-bg); color: var(--badge-ink);
+    font: 12px/1.4 "Microsoft YaHei", sans-serif;
+    cursor: pointer; user-select: none; white-space: nowrap;
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.18);
+  }
+  #action-badge:hover {background: var(--accent); color: var(--badge-ink-on-accent);}
+  #storage-resizer {
+    position: absolute; top: 0; bottom: 0; width: 6px; margin-left: -3px;
+    z-index: 30; cursor: col-resize; background: transparent;
+  }
+  #storage-resizer:hover {background: var(--accent-soft);}
+  #add-fab {
+    position: fixed; right: 14px; bottom: 14px; z-index: 35;
+    width: 38px; height: 38px; border-radius: 50%;
+    border: 1px solid var(--btn-border); background: var(--accent);
+    color: var(--badge-ink-on-accent); font-size: 24px; line-height: 1;
+    cursor: pointer; box-shadow: var(--card-shadow);
+  }
+  #add-fab:hover {background: var(--accent); filter: brightness(1.08);}
+  #card-menu {
+    position: fixed; display: none; z-index: 60; min-width: 132px; padding: 4px;
+    background: var(--card-bg); border: 1px solid var(--card-border);
+    border-radius: 8px; box-shadow: var(--card-shadow-drag);
+  }
+  #card-menu button {
+    display: block; width: 100%; text-align: left; padding: 5px 10px; border: 0;
+    background: transparent; color: var(--ink);
+    font: 12px "Microsoft YaHei", sans-serif; border-radius: 5px; cursor: pointer;
+  }
+  #card-menu button:hover {background: var(--btn-hover-bg);}
+  #card-menu .sep {height: 1px; margin: 4px 2px; background: var(--grid);}
+  #card-menu .menu-head {
+    padding: 3px 10px 2px; color: var(--hint);
+    font: 11px "Microsoft YaHei", sans-serif; white-space: nowrap;
+  }
+  #card-menu button.disabled {opacity: .45; cursor: default;}
+  #card-menu button.disabled:hover {background: transparent;}
+  .card-pick {
+    position: absolute; left: -9px; top: 13px;
+    width: 18px; height: 18px; border-radius: 50%;
+    border: 1.5px solid var(--muted); background: var(--handle-bg);
+    color: var(--accent); font: 11px/15px "Microsoft YaHei", sans-serif;
+    text-align: center; cursor: pointer; z-index: 10;
+    box-shadow: var(--card-shadow);
+    opacity: .85; transition: opacity 0.12s, border-color 0.12s, background 0.12s;
+  }
+  .math-item:hover .card-pick {opacity: 1; border-color: var(--accent);}
+  .card-pick:hover {opacity: 1; border-color: var(--accent); background: var(--accent-soft);}
+  .math-item.picked {border-color: var(--accent); border-style: dashed;}
+  .math-item.picked .card-pick {
+    opacity: 1; background: var(--accent-soft); border-color: var(--accent);
+  }
+  #drag-hints {
+    position: fixed; inset: 0; z-index: 8; pointer-events: none; display: none;
+  }
+  #drag-hints.active {display: block;}
+  .drag-hint {
+    position: absolute; box-sizing: border-box; border-radius: 12px;
+    border: 1.5px dashed var(--muted); background: transparent;
+    transition: background 0.1s, border-color 0.1s;
+  }
+  .drag-hint-label {
+    position: absolute; right: 4px; top: 4px;
+    padding: 1px 7px; border-radius: 999px;
+    background: var(--card-bg); color: var(--muted);
+    border: 1px solid currentColor;
+    font: 11px/1.5 "Microsoft YaHei", sans-serif; white-space: nowrap;
+  }
+  .drag-hint.ok {border-color: var(--accent);}
+  .drag-hint.ok .drag-hint-label {color: var(--accent);}
+  .drag-hint.no {border-style: dotted;}
+  .drag-hint.no .drag-hint-label {color: var(--hint);}
+  .drag-hint.ok.over {
+    border-style: solid; box-shadow: inset 0 0 0 2px var(--accent-soft);
+    background: color-mix(in srgb, var(--accent) 10%, transparent);
+  }
+  .drag-hint.ok.over .drag-hint-label {
+    background: var(--accent); color: var(--badge-ink-on-accent); border-color: var(--accent);
+  }
+  .drag-hint.no.over {
+    border-style: solid; border-color: var(--danger);
+    background: color-mix(in srgb, var(--danger) 12%, transparent);
+  }
+  .drag-hint.no.over .drag-hint-label {color: var(--danger); border-color: var(--danger);}
+</style>
+<style id="scrollbar-theme"></style>
+</head>
+<body class="@@BODY_CLASS@@">
+<div id="storage-panel" class="@@BODY_CLASS@@">
+  <div id="storage-head">
+    <div id="storage-title">@@STORAGE_TITLE@@</div>
+    <div id="storage-hint">@@STORAGE_HINT@@</div>
+    <input id="storage-filter" type="text" placeholder="@@STORAGE_FILTER@@">
+  </div>
+  <div id="storage-list"></div>
+</div>
+<div id="storage-resizer"></div>
+<div id="canvas-wrap" class="@@BODY_CLASS@@">
+  <div id="canvas">
+    <div id="empty-hint">@@EMPTY_HINT@@</div>
+    <svg id="link-layer" xmlns="http://www.w3.org/2000/svg">
+      <defs>
+        <marker id="link-arrow" viewBox="0 0 8 8" refX="7" refY="4"
+          markerWidth="5" markerHeight="5" orient="auto-start-reverse">
+          <path d="M0 1 L7 4 L0 7" fill="none" stroke="context-stroke"
+            stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+        </marker>
+      </defs>
+    </svg>
+  </div>
+</div>
+<div id="selection-box"></div>
+<div id="selection-tag"></div>
+<div id="drag-hints"></div>
+<div id="node-handle" title="@@NODE_HANDLE_TITLE@@">⠿</div>
+<div id="transform-button" title="@@TRANSFORM_TITLE@@">@@TRANSFORM_TEXT@@</div>
+<div id="action-badge"></div>
+<div id="card-menu"></div>
+<button id="add-fab" type="button" title="@@ADD_TITLE@@">+</button>
+<div id="snap-guide-v" class="snap-guide"></div>
+<div id="snap-guide-h" class="snap-guide"></div>
+<script>
+const T = @@I18N@@;
+const canvas = document.getElementById('canvas');
+const badge = document.getElementById('action-badge');
+const SVG_NS = 'http://www.w3.org/2000/svg';
+
+function nodeTag(meta) {
+  const type = meta.type || T.node;
+  const depth = (meta.depth === undefined ? '?' : meta.depth);
+  return T.node_layer.replace('{type}', type).replace('{depth}', depth);
+}
+
+let nodeMeta = {};
+let selectedId = null;
+let picked = new Set();
+let selectionActions = [];
+let hoverNode = null;
+let hoverRect = null;
+let actionTarget = null;
+let dragState = null;
+let dragHints = [];
+let nodeDrag = null;
+let suppressClickUntil = 0;
+let typesetQueue = Promise.resolve();
+
+function filterStorage() {
+  const box = document.getElementById('storage-filter');
+  const keyword = ((box && box.value) || '').trim();
+  document.querySelectorAll('.storage-item').forEach(function (row) {
+    row.style.display = (!keyword || row.textContent.indexOf(keyword) >= 0) ? '' : 'none';
+  });
+}
+
+function setStorage(items) {
+  const list = document.getElementById('storage-list');
+  if (!list) return;
+  list.innerHTML = '';
+  (items || []).forEach(function (entry, index) {
+    const row = document.createElement('div');
+    row.className = 'storage-item';
+    const body = document.createElement('div');
+    body.className = 'storage-item-body';
+    body.textContent = '$$' + entry.latex + '$$';
+    row.addEventListener('click', function () {
+      if (window.bridge && window.bridge.addFromStorage) {
+        try { window.bridge.addFromStorage(index); } catch (err) {}
+      }
+    });
+    row.appendChild(body);
+    const remove = document.createElement('button');
+    remove.type = 'button';
+    remove.className = 'storage-item-delete';
+    remove.textContent = '×';
+    remove.title = T.storage_delete_title;
+    remove.addEventListener('click', function (event) {
+      event.preventDefault();
+      event.stopPropagation();
+      if (window.bridge && window.bridge.removeFromStorage) {
+        try { window.bridge.removeFromStorage(index); } catch (err) {}
+      }
+    });
+    row.appendChild(remove);
+    list.appendChild(row);
+  });
+  filterStorage();
+  if (items && items.length) {
+    window.ensureMathJax().then(function () {
+      return MathJax.typesetPromise([list]);
+    }).catch(function () {});
+  }
+}
+
+function registerMeta(itemId, meta) {
+  const prefix = itemId + '__';
+  for (const key of Object.keys(nodeMeta)) {
+    if (key.indexOf(prefix) === 0) delete nodeMeta[key];
+  }
+  if (meta) Object.assign(nodeMeta, meta);
+}
+
+function unregisterMeta(itemId) {
+  const prefix = itemId + '__';
+  for (const key of Object.keys(nodeMeta)) {
+    if (key.indexOf(prefix) === 0) delete nodeMeta[key];
+  }
+}
+
+function colorToRgba(color, alpha) {
+  const m = color.match(/\d+/g);
+  if (!m || m.length < 3) return 'rgba(9,105,218,' + alpha + ')';
+  return 'rgba(' + m[0] + ',' + m[1] + ',' + m[2] + ',' + alpha + ')';
+}
+
+function hideSelection() {
+  document.getElementById('selection-box').style.display = 'none';
+  document.getElementById('selection-tag').style.display = 'none';
+  document.getElementById('node-handle').style.display = 'none';
+  document.getElementById('transform-button').style.display = 'none';
+}
+
+let activeGroup = null;
+
+function highlightGroup(group) {
+  activeGroup = group || null;
+  canvas.querySelectorAll('.math-item').forEach(function (el) {
+    el.classList.toggle('group-active', !!activeGroup && el.dataset.group === activeGroup);
+  });
+  updateGroupLinks();
+}
+
+function clearSelection(notify) {
+  selectedId = null;
+  hideSelection();
+  highlightGroup(null);
+  canvas.querySelectorAll('.math-item.selected').forEach(function (el) {
+    el.classList.remove('selected');
+  });
+  if (notify && window.bridge && window.bridge.clear) {
+    try { window.bridge.clear(); } catch (err) {}
+  }
+}
+
+const MAX_HIT_NODES = 140;
+
+function isBigFormula(item) {
+  if (!item) return false;
+  if (item.dataset.bigFormula === undefined) {
+    const svg = item.querySelector('svg');
+    const count = svg ? svg.querySelectorAll('g[id]').length : 0;
+    item.dataset.bigFormula = count > MAX_HIT_NODES ? '1' : '0';
+    if (count > MAX_HIT_NODES) item.title = T.big_formula;
+  }
+  return item.dataset.bigFormula === '1';
+}
+
+function installHitAreas(item) {
+  if (item.classList.contains('collapsed')) return;
+  if (isBigFormula(item)) return;
+  const svg = item.querySelector('svg');
+  if (!svg) return;
+  const viewBox = svg.viewBox.baseVal;
+  const svgRect = svg.getBoundingClientRect();
+  const unitsPerPx = (viewBox && svgRect.width) ? viewBox.width / svgRect.width : 1;
+  item.__unitsPerPx = unitsPerPx;
+  const pad = 5 * unitsPerPx;
+  const groups = Array.from(item.querySelectorAll('g[id]')).filter(function (group) {
+    return group.id.indexOf('__l') >= 0;
+  });
+  const boxes = [];
+  for (const group of groups) {
+    let box = null;
+    try { box = group.getBBox(); } catch (err) { box = null; }
+    boxes.push([group, box]);
+  }
+  for (const [group, box] of boxes) {
+    if (!box || !isFinite(box.width) || !isFinite(box.height)) continue;
+    if (box.width <= 0 || box.height <= 0) continue;
+    const area = {
+      x: box.x - pad, y: box.y - pad,
+      width: box.width + 2 * pad, height: box.height + 2 * pad
+    };
+    group.__hitBox = area;
+    group.__padPx = 5;
+    group.__unitsPerPx = unitsPerPx;
+    const rect = document.createElementNS(SVG_NS, 'rect');
+    rect.setAttribute('class', 'hit-area');
+    rect.setAttribute('x', area.x);
+    rect.setAttribute('y', area.y);
+    rect.setAttribute('width', area.width);
+    rect.setAttribute('height', area.height);
+    rect.setAttribute('fill', 'transparent');
+    rect.setAttribute('pointer-events', 'all');
+    group.insertBefore(rect, group.firstChild);
+  }
+}
+
+function setHover(group) {
+  if (group === hoverNode) return;
+  if (!group || !group.__hitBox) {
+    if (hoverRect) hoverRect.remove();
+    hoverNode = null;
+    return;
+  }
+  if (!hoverRect) {
+    hoverRect = document.createElementNS(SVG_NS, 'rect');
+    hoverRect.setAttribute('fill-opacity', '0.08');
+    hoverRect.setAttribute('pointer-events', 'none');
+  }
+  hoverRect.setAttribute('fill', themeValue('--hover-fill', '#000000'));
+  const area = group.__hitBox;
+  hoverRect.setAttribute('x', area.x);
+  hoverRect.setAttribute('y', area.y);
+  hoverRect.setAttribute('width', area.width);
+  hoverRect.setAttribute('height', area.height);
+  hoverRect.setAttribute('rx', 4 * (group.__unitsPerPx || 1));
+  const first = group.firstChild;
+  const anchor = (first && first.classList && first.classList.contains('hit-area'))
+    ? first.nextSibling : first;
+  group.insertBefore(hoverRect, anchor);
+  hoverNode = group;
+}
+
+function themeValue(name, fallback) {
+  const value = getComputedStyle(document.body).getPropertyValue(name);
+  return (value || '').trim() || fallback;
+}
+
+function applyScrollbarTheme() {
+  const thumb = themeValue('--scroll-thumb', '#c3c8cf');
+  const hover = themeValue('--scroll-thumb-hover', '#a2a8b0');
+  document.getElementById('scrollbar-theme').textContent =
+    '#canvas-wrap::-webkit-scrollbar-thumb{background:' + thumb + ';border-radius:5px}' +
+    '#canvas-wrap::-webkit-scrollbar-thumb:hover{background:' + hover + '}';
+  const scroller = document.getElementById('canvas-wrap');
+  if (scroller) {
+    scroller.style.overflow = 'hidden';
+    void scroller.offsetHeight;
+    scroller.style.overflow = '';
+  }
+}
+
+function setTheme(theme) {
+  const dark = theme === 'dark';
+  document.body.classList.toggle('dark', dark);
+  document.documentElement.classList.toggle('dark', dark);
+  document.documentElement.style.colorScheme = dark ? 'dark' : 'light';
+  document.getElementById('canvas-wrap').classList.toggle('dark', dark);
+  applyScrollbarTheme();
+  setHover(null);
+  hideBadge();
+  refreshHitAreas();
+}
+
+
+
+function actionForMo(mo) {
+  if (!mo) return null;
+  const item = mo.closest('.math-item');
+  if (!item) return null;
+  const addGroup = mo.closest('g[id*="__l"]');
+  const meta = addGroup ? nodeMeta[addGroup.id] : null;
+  if (meta && meta.type === 'Add') {
+    const use = mo.querySelector('use');
+    const code = use ? use.getAttribute('data-c') : null;
+    if (code === '2B' || code === '2212') {
+      const operators = Array.from(addGroup.querySelectorAll('g[data-mml-node="mo"]')).filter(function (node) {
+        if (node.closest('g[id*="__l"]') !== addGroup) return false;
+        const glyph = node.querySelector('use');
+        const value = glyph ? glyph.getAttribute('data-c') : null;
+        return value === '2B' || value === '2212';
+      });
+      const index = operators.indexOf(mo);
+      if (index >= 0) {
+        return {kind: 'swap', id: addGroup.id, index: index, item: item.dataset.id};
+      }
+    }
+  }
+  const wrapper = mo.parentElement;
+  if (wrapper) {
+    const inner = wrapper.querySelector(':scope > g[id*="__l"]');
+    const innerMeta = inner ? nodeMeta[inner.id] : null;
+    if (innerMeta && innerMeta.type === 'Add' && innerMeta.expandable) {
+      return {kind: 'expand', id: inner.id, index: -1, item: item.dataset.id};
+    }
+  }
+  return null;
+}
+
+function installActionAreas(item) {
+  if (item.classList.contains('collapsed')) return;
+  if (isBigFormula(item)) return;
+  const layer = item.querySelector('.action-layer');
+  if (!layer) return;
+  layer.textContent = '';
+  const layerRect = layer.getBoundingClientRect();
+  const pad = 8;
+  const mos = Array.from(item.querySelectorAll('g[data-mml-node="mo"]'));
+  const items = [];
+  for (const mo of mos) {
+    const action = actionForMo(mo);
+    if (!action) continue;
+    const rect = mo.getBoundingClientRect();
+    if (!rect || rect.width <= 0 || rect.height <= 0) continue;
+    items.push([action, rect]);
+  }
+  for (const [action, rect] of items) {
+    const hit = document.createElement('div');
+    hit.className = 'action-hit';
+    hit.dataset.action = action.kind;
+    hit.dataset.item = action.item;
+    hit.dataset.node = action.id;
+    hit.dataset.index = action.index;
+    hit.style.left = (rect.left - layerRect.left - pad) + 'px';
+    hit.style.top = (rect.top - layerRect.top - pad) + 'px';
+    hit.style.width = (rect.width + 2 * pad) + 'px';
+    hit.style.height = (rect.height + 2 * pad) + 'px';
+    layer.appendChild(hit);
+  }
+}
+
+function interactiveAt(target) {
+  if (!target || !target.closest) return null;
+  const hit = target.closest('.action-hit');
+  if (hit) {
+    return {
+      kind: hit.dataset.action,
+      id: hit.dataset.node,
+      item: hit.dataset.item,
+      index: Number(hit.dataset.index),
+      rect: hit.getBoundingClientRect()
+    };
+  }
+  const mo = target.closest('g[data-mml-node="mo"]');
+  if (!mo || !mo.closest('.math-item')) return null;
+  const action = actionForMo(mo);
+  if (!action) return null;
+  action.rect = mo.getBoundingClientRect();
+  return action;
+}
+
+function showBadge(action) {
+  actionTarget = action;
+  badge.textContent = action.kind === 'swap' ? T.swap : T.expand;
+  badge.style.display = 'block';
+  const rect = action.rect;
+  const width = badge.offsetWidth;
+  const height = badge.offsetHeight;
+  let left = rect.left + rect.width / 2 - width / 2;
+  left = Math.max(4, Math.min(left, window.innerWidth - width - 4));
+  let top = rect.top - height - 6;
+  if (top < 4) top = rect.bottom + 6;
+  badge.style.left = left + 'px';
+  badge.style.top = top + 'px';
+}
+
+function hideBadge() {
+  actionTarget = null;
+  badge.style.display = 'none';
+}
+
+function performAction(action) {
+  if (window.bridge) {
+    try {
+      if (action.kind === 'swap' && window.bridge.swap) {
+        window.bridge.swap(action.item, action.id, action.index);
+      } else if (action.kind === 'expand' && window.bridge.expand) {
+        window.bridge.expand(action.item, action.id);
+      }
+    } catch (err) {}
+  }
+  hideBadge();
+}
+
+function selectNode(group, notify) {
+  const id = group.id;
+  const item = group.closest('.math-item');
+  const meta = nodeMeta[id] || {};
+  const padPx = group.__padPx || 0;
+  const raw = group.getBoundingClientRect();
+  const rect = {
+    left: raw.left + padPx, top: raw.top + padPx,
+    width: raw.width - 2 * padPx, height: raw.height - 2 * padPx
+  };
+  rect.right = rect.left + rect.width;
+  rect.bottom = rect.top + rect.height;
+  const color = getComputedStyle(group).color || '#0969da';
+  const box = document.getElementById('selection-box');
+  const tag = document.getElementById('selection-tag');
+  box.style.display = 'block';
+  box.style.left = (rect.left - 5) + 'px';
+  box.style.top = (rect.top - 5) + 'px';
+  box.style.width = (rect.width + 10) + 'px';
+  box.style.height = (rect.height + 10) + 'px';
+  box.style.borderColor = color;
+  box.style.background = colorToRgba(color, 0.08);
+  tag.style.display = 'block';
+  tag.style.color = color;
+  tag.textContent = nodeTag(meta);
+  const above = rect.top - 28;
+  tag.style.left = Math.max(4, rect.left) + 'px';
+  tag.style.top = (above > 4 ? above : rect.bottom + 8) + 'px';
+  const nodeHandle = document.getElementById('node-handle');
+  nodeHandle.style.display = 'flex';
+  nodeHandle.style.left = (rect.left - 10) + 'px';
+  nodeHandle.style.top = (rect.top - 10) + 'px';
+  nodeHandle.style.borderColor = color;
+  nodeHandle.style.color = color;
+  const transformButton = document.getElementById('transform-button');
+  transformButton.style.display = 'flex';
+  transformButton.style.left = (rect.right - 10) + 'px';
+  transformButton.style.top = (rect.bottom - 10) + 'px';
+  transformButton.style.borderColor = color;
+  transformButton.style.color = color;
+  selectedId = id;
+  canvas.querySelectorAll('.math-item').forEach(function (el) {
+    el.classList.toggle('selected', el === item);
+  });
+  if (notify !== false && window.bridge && window.bridge.select) {
+    try { window.bridge.select(item ? item.dataset.id : '', id); } catch (err) {}
+  }
+}
+
+function selectById(id, notify) {
+  const group = document.getElementById(id);
+  if (group) selectNode(group, notify);
+}
+
+function buildGhost(group, svg, svgRect) {
+  const wrapper = document.createElement('div');
+  wrapper.style.position = 'fixed';
+  wrapper.style.left = svgRect.left + 'px';
+  wrapper.style.top = svgRect.top + 'px';
+  wrapper.style.width = svgRect.width + 'px';
+  wrapper.style.height = svgRect.height + 'px';
+  wrapper.style.pointerEvents = 'none';
+  wrapper.style.zIndex = '40';
+  wrapper.style.opacity = '0.8';
+  const cloneSvg = document.createElementNS(SVG_NS, 'svg');
+  cloneSvg.setAttribute('viewBox', '0 0 ' + svgRect.width + ' ' + svgRect.height);
+  cloneSvg.setAttribute('width', svgRect.width);
+  cloneSvg.setAttribute('height', svgRect.height);
+  cloneSvg.setAttribute('fill', 'currentColor');
+  cloneSvg.style.overflow = 'visible';
+  const holder = document.createElementNS(SVG_NS, 'g');
+  const parent = group.parentElement;
+  const ctm = parent ? parent.getCTM() : null;
+  if (ctm) {
+    holder.setAttribute('transform', 'matrix(' + [ctm.a, ctm.b, ctm.c, ctm.d, ctm.e, ctm.f].join(',') + ')');
+  }
+  const clone = group.cloneNode(true);
+  const sourceGroups = [group].concat(Array.from(group.querySelectorAll('g[id]')));
+  const cloneGroups = [clone].concat(Array.from(clone.querySelectorAll('g[id]')));
+  for (let i = 0; i < sourceGroups.length; i += 1) {
+    const source = sourceGroups[i];
+    const target = cloneGroups[i];
+    if (!target) continue;
+    try { target.style.color = getComputedStyle(source).color; } catch (err) {}
+    if (target.id) target.removeAttribute('id');
+  }
+  clone.querySelectorAll('.hit-area').forEach(function (rect) { rect.remove(); });
+  holder.appendChild(clone);
+  cloneSvg.appendChild(holder);
+  wrapper.appendChild(cloneSvg);
+  return wrapper;
+}
+
+function startNodeDrag(event) {
+  if (event.button !== 0 || !selectedId) return;
+  const group = document.getElementById(selectedId);
+  if (!group) return;
+  const item = group.closest('.math-item');
+  const svg = group.closest('svg');
+  if (!item || !svg) return;
+  event.preventDefault();
+  event.stopPropagation();
+  setHover(null);
+  hideBadge();
+  const svgRect = svg.getBoundingClientRect();
+  const nodeRect = group.getBoundingClientRect();
+  const ghost = buildGhost(group, svg, svgRect);
+  document.body.appendChild(ghost);
+  nodeDrag = {
+    pointerId: event.pointerId,
+    startX: event.clientX,
+    startY: event.clientY,
+    dx: 0,
+    dy: 0,
+    moved: false,
+    groupRect: nodeRect,
+    ghost: ghost,
+    ghostBaseLeft: svgRect.left,
+    ghostBaseTop: svgRect.top,
+    itemId: item.dataset.id,
+    nodeId: selectedId
+  };
+  try { event.currentTarget.setPointerCapture(event.pointerId); } catch (err) {}
+}
+
+function moveNodeDrag(event) {
+  if (!nodeDrag) return;
+  const dx = event.clientX - nodeDrag.startX;
+  const dy = event.clientY - nodeDrag.startY;
+  nodeDrag.dx = dx;
+  nodeDrag.dy = dy;
+  if (Math.abs(dx) + Math.abs(dy) > 3) nodeDrag.moved = true;
+  nodeDrag.ghost.style.left = (nodeDrag.ghostBaseLeft + dx) + 'px';
+  nodeDrag.ghost.style.top = (nodeDrag.ghostBaseTop + dy) + 'px';
+}
+
+function endNodeDrag(event) {
+  if (!nodeDrag) return;
+  const state = nodeDrag;
+  nodeDrag = null;
+  state.ghost.remove();
+  try { event.currentTarget.releasePointerCapture(state.pointerId); } catch (err) {}
+  if (!state.moved) return;
+  suppressClickUntil = Date.now() + 300;
+  const rect = {
+    left: state.groupRect.left + state.dx,
+    top: state.groupRect.top + state.dy,
+    right: state.groupRect.right + state.dx,
+    bottom: state.groupRect.bottom + state.dy
+  };
+  let target = null;
+  let bestArea = 0;
+  for (const item of canvas.querySelectorAll('.math-item')) {
+    const r = item.getBoundingClientRect();
+    const width = Math.min(rect.right, r.right) - Math.max(rect.left, r.left);
+    const height = Math.min(rect.bottom, r.bottom) - Math.max(rect.top, r.top);
+    if (width > 0 && height > 0) {
+      const area = width * height;
+      if (area > bestArea) {
+        bestArea = area;
+        target = item;
+      }
+    }
+  }
+  if (target && window.bridge && window.bridge.dropNode) {
+    try { window.bridge.dropNode(state.itemId, state.nodeId, target.dataset.id); } catch (err) {}
+    return;
+  }
+  if (!target && window.bridge && window.bridge.dropNodeOnCanvas) {
+    const canvasRect = canvas.getBoundingClientRect();
+    const x = Math.max(24, rect.left - canvasRect.left);
+    const y = Math.max(24, rect.top - canvasRect.top);
+    try { window.bridge.dropNodeOnCanvas(state.itemId, state.nodeId, x, y); } catch (err) {}
+  }
+}
+
+function updateEmptyHint() {
+  const hint = document.getElementById('empty-hint');
+  if (!hint) return;
+  hint.style.display = canvas.querySelector('.math-item') ? 'none' : 'block';
+}
+
+function overlapArea(a, b, gap) {
+  const width = Math.min(a.right + gap, b.right) - Math.max(a.left - gap, b.left);
+  const height = Math.min(a.bottom + gap, b.bottom) - Math.max(a.top - gap, b.top);
+  return (width > 0 && height > 0) ? width * height : 0;
+}
+
+function overlappingItems(rect, item, gap) {
+  const result = [];
+  for (const other of canvas.querySelectorAll('.math-item')) {
+    if (other === item) continue;
+    const area = overlapArea(rect, other.getBoundingClientRect(), gap);
+    if (area > 0) result.push({item: other, area: area});
+  }
+  result.sort(function (a, b) { return b.area - a.area; });
+  return result;
+}
+
+const LAYOUT_PAD = 24;
+const LAYOUT_GAP = 16;
+const GROUP_PAD_X = 12;
+const GROUP_PAD_TOP = 10;
+const GROUP_HEADER_H = 18;
+const GROUP_HEADER_GAP = 8;
+const GROUP_GAP = 10;
+const GROUP_PAD_BOTTOM = 12;
+let layoutTimer = null;
+let layoutCommit = false;
+let layoutFocusId = null;
+let groupBoxMap = new Map();
+let layoutMode = 'auto';
+let focusedGroup = null;
+let hoveredGroup = null;
+
+function ensureGroupBox(group) {
+  let box = groupBoxMap.get(group);
+  if (box) return box;
+  box = document.createElement('div');
+  box.className = 'group-box';
+  box.dataset.group = group;
+  const label = document.createElement('div');
+  label.className = 'group-box-label';
+  label.title = T.group_focus_tip || '';
+  const dot = document.createElement('span');
+  dot.className = 'group-box-dot';
+  const text = document.createElement('span');
+  label.appendChild(dot);
+  label.appendChild(text);
+  label.addEventListener('click', function (event) {
+    event.preventDefault();
+    event.stopPropagation();
+    toggleGroupFocus(group);
+  });
+  box.appendChild(label);
+  box._labelText = text;
+  canvas.appendChild(box);
+  groupBoxMap.set(group, box);
+  return box;
+}
+
+function removeUnusedGroupBoxes(active) {
+  groupBoxMap.forEach(function (box, group) {
+    if (!active.has(group)) {
+      box.remove();
+      groupBoxMap.delete(group);
+    }
+  });
+}
+
+function isPinned(item) {
+  return item.dataset.pinned === '1';
+}
+
+function applyPinnedVisual(item, pinned) {
+  item.dataset.pinned = pinned ? '1' : '';
+  item.classList.toggle('pinned', !!pinned);
+  if (pinned) item.dataset.pinLabel = T.pinned_tag || '固定';
+  else item.removeAttribute('data-pin-label');
+}
+
+function clearGroupHoverClasses() {
+  canvas.querySelectorAll('.math-item.group-hover').forEach(function (el) {
+    el.classList.remove('group-hover');
+  });
+  groupBoxMap.forEach(function (box) { box.classList.remove('group-hover'); });
+}
+
+function refreshGroupFocusClasses() {
+  if (layoutMode !== 'auto') {
+    focusedGroup = null;
+    canvas.querySelectorAll('.math-item.group-dim').forEach(function (el) {
+      el.classList.remove('group-dim');
+    });
+    groupBoxMap.forEach(function (box) { box.classList.remove('group-dim'); });
+    return;
+  }
+  if (focusedGroup && !groupBoxMap.has(focusedGroup)) focusedGroup = null;
+  const active = focusedGroup || null;
+  canvas.querySelectorAll('.math-item').forEach(function (el) {
+    el.classList.toggle('group-dim',
+      !!active && (el.dataset.group || '') !== active);
+  });
+  groupBoxMap.forEach(function (box, group) {
+    box.classList.toggle('group-dim', !!active && group !== active);
+  });
+}
+
+function toggleGroupFocus(group) {
+  if (layoutMode !== 'auto' || !group) return;
+  focusedGroup = (focusedGroup === group) ? null : group;
+  refreshGroupFocusClasses();
+  updateGroupLinks();
+}
+
+function updateGroupLinks() {
+  const layer = document.getElementById('link-layer');
+  if (!layer) return;
+  Array.from(layer.children).forEach(function (child) {
+    if (child.tagName && child.tagName.toLowerCase() === 'path') child.remove();
+  });
+  const group = hoveredGroup || focusedGroup || activeGroup;
+  if (!group) return;
+  const canvasRect = canvas.getBoundingClientRect();
+  const cards = Array.from(canvas.querySelectorAll('.math-item')).filter(function (el) {
+    return (el.dataset.group || '') === group;
+  });
+  cards.forEach(function (card) {
+    const sources = Array.isArray(card._sources) ? card._sources : [];
+    if (!sources.length) return;
+    const tr = card.getBoundingClientRect();
+    const tx = tr.right - canvasRect.left;
+    const ty = tr.top + tr.height / 2 - canvasRect.top;
+    const targetBox = groupBoxMap.get(group);
+    let lane = targetBox
+      ? targetBox.offsetLeft + targetBox.offsetWidth - 4
+      : tx + 14;
+    sources.forEach(function (sourceId) {
+      const source = canvas.querySelector(
+        '.math-item[data-id="' + sourceId + '"]');
+      if (!source || source === card) return;
+      const sr = source.getBoundingClientRect();
+      const sx = sr.right - canvasRect.left;
+      const sy = sr.top + sr.height / 2 - canvasRect.top;
+      const laneX = Math.max(lane, sx + 8, tx + 8);
+      const color = (card.style.getPropertyValue('--group-color') || '').trim()
+        || 'var(--accent)';
+      const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+      path.setAttribute('d', 'M ' + sx + ' ' + sy + ' C ' + laneX + ' ' + sy
+        + ', ' + laneX + ' ' + ty + ', ' + tx + ' ' + ty);
+      path.setAttribute('stroke', color);
+      path.setAttribute('marker-end', 'url(#link-arrow)');
+      layer.appendChild(path);
+    });
+  });
+}
+
+function buildClusters() {
+  const items = Array.from(canvas.querySelectorAll('.math-item'));
+  items.forEach(function (item) {
+    if (!isPinned(item)) item.style.width = '';
+  });
+  const grouped = new Map();
+  items.forEach(function (item) {
+    if (isPinned(item)) return;
+    const group = item.dataset.group || '';
+    if (!group) return;
+    if (!grouped.has(group)) grouped.set(group, []);
+    grouped.get(group).push(item);
+  });
+  const visibleGroups = new Map();
+  grouped.forEach(function (cards, group) {
+    if (cards.length >= 2) visibleGroups.set(group, cards);
+  });
+  visibleGroups.forEach(function (cards) {
+    let maxWidth = 0;
+    cards.forEach(function (card) {
+      const width = Math.ceil(card.getBoundingClientRect().width);
+      if (width > maxWidth) maxWidth = width;
+    });
+    cards.forEach(function (card) { card.style.width = maxWidth + 'px'; });
+  });
+  const emitted = new Set();
+  const clusters = [];
+  items.forEach(function (item) {
+    if (isPinned(item)) return;
+    const group = item.dataset.group || '';
+    if (group && visibleGroups.has(group)) {
+      if (emitted.has(group)) return;
+      emitted.add(group);
+      const cards = visibleGroups.get(group);
+      let innerWidth = 0;
+      const heights = [];
+      cards.forEach(function (card) {
+        const rect = card.getBoundingClientRect();
+        const width = Math.ceil(rect.width);
+        const height = Math.ceil(rect.height) || 1;
+        if (width > innerWidth) innerWidth = width;
+        heights.push(height);
+      });
+      let contentHeight = 0;
+      heights.forEach(function (height, index) {
+        contentHeight += height + (index ? GROUP_GAP : 0);
+      });
+      const color = (cards[0].style.getPropertyValue('--group-color') || '').trim();
+      clusters.push({
+        kind: 'group', group: group, cards: cards, heights: heights,
+        width: innerWidth + 2 * GROUP_PAD_X,
+        headerHeight: GROUP_PAD_TOP + GROUP_HEADER_H + GROUP_HEADER_GAP,
+        height: GROUP_PAD_TOP + GROUP_HEADER_H + GROUP_HEADER_GAP
+          + contentHeight + GROUP_PAD_BOTTOM,
+        color: color
+      });
+      return;
+    }
+    const rect = item.getBoundingClientRect();
+    const height = Math.ceil(rect.height) || 1;
+    clusters.push({
+      kind: 'single', cards: [item], heights: [height],
+      width: Math.max(1, Math.ceil(rect.width)), height: height
+    });
+  });
+  return clusters;
+}
+
+function splitFreeRects(rects, used) {
+  const pieces = [];
+  rects.forEach(function (rect) {
+    if (used.x >= rect.x + rect.w - 0.01 || used.x + used.w <= rect.x + 0.01
+        || used.y >= rect.y + rect.h - 0.01 || used.y + used.h <= rect.y + 0.01) {
+      pieces.push(rect);
+      return;
+    }
+    if (used.x > rect.x + 0.01) {
+      pieces.push({x: rect.x, y: rect.y, w: used.x - rect.x, h: rect.h});
+    }
+    if (used.x + used.w < rect.x + rect.w - 0.01) {
+      pieces.push({
+        x: used.x + used.w, y: rect.y,
+        w: rect.x + rect.w - (used.x + used.w), h: rect.h
+      });
+    }
+    if (used.y > rect.y + 0.01) {
+      pieces.push({x: rect.x, y: rect.y, w: rect.w, h: used.y - rect.y});
+    }
+    if (used.y + used.h < rect.y + rect.h - 0.01) {
+      pieces.push({
+        x: rect.x, y: used.y + used.h, w: rect.w,
+        h: rect.y + rect.h - (used.y + used.h)
+      });
+    }
+  });
+  const unique = new Map();
+  pieces.forEach(function (rect) {
+    if (rect.w <= 0.01 || rect.h <= 0.01) return;
+    const key = [rect.x, rect.y, rect.w, rect.h].map(function (v) {
+      return Math.round(v * 100) / 100;
+    }).join(',');
+    if (!unique.has(key)) unique.set(key, rect);
+  });
+  const list = Array.from(unique.values());
+  const result = [];
+  list.forEach(function (a) {
+    let contained = false;
+    list.forEach(function (b) {
+      if (a === b) return;
+      if (a.x >= b.x - 0.01 && a.y >= b.y - 0.01
+          && a.x + a.w <= b.x + b.w + 0.01
+          && a.y + a.h <= b.y + b.h + 0.01) {
+        contained = true;
+      }
+    });
+    if (!contained) result.push(a);
+  });
+  return result.length ? result : list;
+}
+
+function packClusters(clusters, contentWidth, obstacles) {
+  const gap = LAYOUT_GAP;
+  let free = [{x: 0, y: 0, w: contentWidth, h: 100000}];
+  (obstacles || []).forEach(function (obstacle) {
+    const x1 = Math.max(0, obstacle.x - gap);
+    const y1 = Math.max(0, obstacle.y - gap);
+    const x2 = Math.min(contentWidth, obstacle.x + obstacle.w + gap);
+    const y2 = obstacle.y + obstacle.h + gap;
+    if (x2 > x1 + 0.01 && y2 > y1 + 0.01) {
+      free = splitFreeRects(free, {x: x1, y: y1, w: x2 - x1, h: y2 - y1});
+    }
+  });
+  const places = [];
+  clusters.forEach(function (cluster) {
+    let best = null;
+    free.forEach(function (rect) {
+      if (rect.w + 0.01 < cluster.width || rect.h + 0.01 < cluster.height) return;
+      if (!best || rect.y < best.y - 0.01
+          || (Math.abs(rect.y - best.y) <= 0.01 && rect.x < best.x)) {
+        best = {x: rect.x, y: rect.y};
+      }
+    });
+    if (!best) {
+      let bottom = 0;
+      free.forEach(function (rect) {
+        if (rect.y > bottom) bottom = rect.y;
+      });
+      best = {x: 0, y: bottom};
+    }
+    places.push(best);
+    free = splitFreeRects(free, {
+      x: best.x, y: best.y,
+      w: cluster.width + gap, h: cluster.height + gap
+    });
+  });
+  return places;
+}
+
+function runAutoLayout() {
+  const wrap = document.getElementById('canvas-wrap');
+  const clusters = buildClusters();
+  if (!wrap) return [];
+  const allItems = Array.from(canvas.querySelectorAll('.math-item'));
+  const baseWidth = Math.max(280, Math.floor(wrap.clientWidth - 32));
+  let maxClusterWidth = 0;
+  clusters.forEach(function (cluster) {
+    if (cluster.width > maxClusterWidth) maxClusterWidth = cluster.width;
+  });
+  const pad = Math.max(0, Math.min(LAYOUT_PAD,
+    Math.floor((baseWidth - maxClusterWidth) / 2)));
+  const pinned = [];
+  let maxPinnedRight = 0;
+  let maxPinnedBottom = 0;
+  allItems.forEach(function (item) {
+    if (!isPinned(item)) return;
+    const rect = item.getBoundingClientRect();
+    const width = Math.max(1, Math.ceil(rect.width));
+    const height = Math.max(1, Math.ceil(rect.height));
+    const left = parseFloat(item.style.left) || 0;
+    const top = parseFloat(item.style.top) || 0;
+    const relX = Math.max(0, left - pad);
+    const relY = Math.max(0, top - pad);
+    pinned.push({
+      item: item, x: relX, y: relY, w: width, h: height,
+      left: left, top: top
+    });
+    if (relX + width > maxPinnedRight) maxPinnedRight = relX + width;
+    if (top + height > maxPinnedBottom) maxPinnedBottom = top + height;
+  });
+  const contentWidth = Math.max(baseWidth - 2 * pad, maxClusterWidth,
+    maxPinnedRight);
+  if (!clusters.length && !pinned.length) {
+    removeUnusedGroupBoxes(new Set());
+    canvas.style.width = baseWidth + 'px';
+    canvas.style.height = Math.max(360, wrap.clientHeight - 32) + 'px';
+    updateEmptyHint();
+    return [];
+  }
+  const places = packClusters(clusters, contentWidth, pinned);
+  const positions = [];
+  const activeGroups = new Set();
+  let maxBottom = maxPinnedBottom;
+  clusters.forEach(function (cluster, index) {
+    const x = pad + places[index].x;
+    const y = pad + places[index].y;
+    if (cluster.kind === 'group') {
+      activeGroups.add(cluster.group);
+      const box = ensureGroupBox(cluster.group);
+      box.style.left = x + 'px';
+      box.style.top = y + 'px';
+      box.style.width = cluster.width + 'px';
+      box.style.height = cluster.height + 'px';
+      if (cluster.color) box.style.setProperty('--group-color', cluster.color);
+      else box.style.removeProperty('--group-color');
+      const label = (T.group_label || '步骤组 {group} · {count} 张')
+        .replace('{group}', cluster.group)
+        .replace('{count}', String(cluster.cards.length));
+      if (box._labelText) box._labelText.textContent = label;
+      let cardY = y + cluster.headerHeight;
+      const cardX = x + GROUP_PAD_X;
+      cluster.cards.forEach(function (card, cardIndex) {
+        card.style.left = cardX + 'px';
+        card.style.top = cardY + 'px';
+        positions.push({
+          id: card.dataset.id,
+          x: Math.round(cardX),
+          y: Math.round(cardY)
+        });
+        cardY += cluster.heights[cardIndex] + GROUP_GAP;
+      });
+      maxBottom = Math.max(maxBottom, y + cluster.height);
+    } else {
+      const card = cluster.cards[0];
+      card.style.left = x + 'px';
+      card.style.top = y + 'px';
+      positions.push({
+        id: card.dataset.id,
+        x: Math.round(x),
+        y: Math.round(y)
+      });
+      maxBottom = Math.max(maxBottom, y + cluster.height);
+    }
+  });
+  pinned.forEach(function (entry) {
+    positions.push({
+      id: entry.item.dataset.id,
+      x: Math.round(entry.left),
+      y: Math.round(entry.top)
+    });
+  });
+  removeUnusedGroupBoxes(activeGroups);
+  const canvasWidth = Math.max(baseWidth, contentWidth + 2 * pad);
+  const canvasHeight = Math.max(360, maxBottom);
+  canvas.style.width = canvasWidth + 'px';
+  canvas.style.height = canvasHeight + 'px';
+  updateEmptyHint();
+  return positions;
+}
+
+function sendPositions(positions, commit) {
+  if (window.bridge && window.bridge.layoutItems) {
+    try {
+      window.bridge.layoutItems(JSON.stringify({
+        items: positions, commit: !!commit
+      }));
+    } catch (err) {}
+  }
+}
+
+function scheduleAutoLayout(commit, focusId) {
+  if (layoutMode !== 'auto') return;
+  if (commit) layoutCommit = true;
+  if (focusId) layoutFocusId = focusId;
+  if (layoutTimer !== null) clearTimeout(layoutTimer);
+  layoutTimer = setTimeout(flushAutoLayout, 30);
+}
+
+function flushAutoLayout() {
+  layoutTimer = null;
+  if (layoutMode !== 'auto') {
+    layoutCommit = false;
+    layoutFocusId = null;
+    return;
+  }
+  const commit = layoutCommit;
+  const focusId = layoutFocusId;
+  layoutCommit = false;
+  layoutFocusId = null;
+  const positions = runAutoLayout();
+  if (selectedId) {
+    const group = document.getElementById(selectedId);
+    if (group) selectNode(group, false);
+  }
+  hideBadge();
+  setHover(null);
+  refreshGroupFocusClasses();
+  updateGroupLinks();
+  if (focusId) focusItem(focusId);
+  sendPositions(positions, commit);
+}
+
+function ensureFreeCanvasSize() {
+  const wrap = document.getElementById('canvas-wrap');
+  if (!wrap) return;
+  let maxRight = 0;
+  let maxBottom = 0;
+  canvas.querySelectorAll('.math-item').forEach(function (item) {
+    const left = parseFloat(item.style.left) || 0;
+    const top = parseFloat(item.style.top) || 0;
+    const right = left + (item.offsetWidth || 0);
+    const bottom = top + (item.offsetHeight || 0);
+    if (right > maxRight) maxRight = right;
+    if (bottom > maxBottom) maxBottom = bottom;
+  });
+  const width = Math.max(2200, Math.floor(wrap.clientWidth - 32), maxRight + 40);
+  const height = Math.max(1400, Math.floor(wrap.clientHeight - 32), maxBottom + 40);
+  canvas.style.width = width + 'px';
+  canvas.style.height = height + 'px';
+}
+
+function findFreeSpot(item) {
+  const rect = item.getBoundingClientRect();
+  const width = Math.ceil(rect.width) || item.offsetWidth;
+  const height = Math.ceil(rect.height) || item.offsetHeight;
+  const wrap = document.getElementById('canvas-wrap');
+  const viewWidth = wrap && wrap.clientWidth > 32 ? wrap.clientWidth - 32 : canvas.clientWidth;
+  const maxX = Math.max(24, Math.min(canvas.clientWidth, viewWidth) - width - 24);
+  const maxY = Math.max(24, canvas.clientHeight - height - 24);
+  for (let y = 24; y <= maxY; y += 40) {
+    for (let x = 24; x <= maxX; x += 40) {
+      item.style.left = x + 'px';
+      item.style.top = y + 'px';
+      if (overlappingItems(item.getBoundingClientRect(), item, 12).length === 0) {
+        return {x: x, y: y};
+      }
+    }
+  }
+  const fallbackY = Math.max(24, maxY + 40);
+  item.style.left = '24px';
+  item.style.top = fallbackY + 'px';
+  return {x: 24, y: fallbackY};
+}
+
+function setLayoutMode(mode) {
+  const next = (mode === 'free') ? 'free' : 'auto';
+  if (layoutTimer !== null) {
+    clearTimeout(layoutTimer);
+    layoutTimer = null;
+  }
+  layoutCommit = false;
+  layoutFocusId = null;
+  layoutMode = next;
+  canvas.classList.toggle('free-mode', layoutMode === 'free');
+  clearGroupHoverClasses();
+  hoveredGroup = null;
+  if (layoutMode === 'free') {
+    focusedGroup = null;
+    removeUnusedGroupBoxes(new Set());
+    refreshGroupFocusClasses();
+    updateGroupLinks();
+    ensureFreeCanvasSize();
+    updateEmptyHint();
+  } else {
+    refreshGroupFocusClasses();
+    scheduleAutoLayout(false);
+  }
+}
+
+function refreshAutoLayout() {
+  if (layoutMode === 'auto') scheduleAutoLayout(false);
+  else setLayoutMode('auto');
+}
+
+function createItemElement(data) {
+  const item = document.createElement('div');
+  item.className = 'math-item';
+  item.dataset.id = data.id;
+  item.dataset.kind = data.kind || 'expression';
+  item.dataset.role = data.role || '';
+  item.dataset.group = data.group || '';
+  item._sources = Array.isArray(data.sources) ? data.sources.map(String) : [];
+  applyPinnedVisual(item, !!data.pinned);
+  if (data.color) item.style.setProperty('--group-color', data.color);
+  item.addEventListener('contextmenu', function (event) {
+    event.preventDefault();
+    event.stopPropagation();
+    openCardMenu(item.dataset.id, event.clientX, event.clientY);
+  });
+
+  const handle = document.createElement('div');
+  handle.className = 'drag-handle';
+  handle.textContent = '⠿';
+  handle.title = T.drag_handle;
+  handle.addEventListener('pointerdown', startDrag);
+  handle.addEventListener('pointermove', moveDrag);
+  handle.addEventListener('pointerup', endDrag);
+  handle.addEventListener('pointercancel', endDrag);
+  handle.addEventListener('click', function (event) { event.stopPropagation(); });
+
+  const title = document.createElement('div');
+  title.className = 'card-title';
+  title.textContent = data.title || '';
+  title.title = T.edit_title;
+  title.addEventListener('dblclick', function (event) {
+    event.preventDefault();
+    event.stopPropagation();
+    startTitleEdit(item);
+  });
+  const top = document.createElement('div');
+  top.className = 'card-top';
+  top.appendChild(title);
+
+  const content = document.createElement('div');
+  content.className = 'item-content';
+  content.textContent = '$$' + data.latex + '$$';
+
+  const layer = document.createElement('div');
+  layer.className = 'action-layer';
+
+  const actions = document.createElement('div');
+  actions.className = 'card-actions';
+  const copyButton = document.createElement('button');
+  copyButton.type = 'button';
+  copyButton.className = 'card-button';
+  copyButton.textContent = T.copy;
+  copyButton.title = T.copy_title;
+  copyButton.addEventListener('click', function (event) {
+    event.preventDefault();
+    event.stopPropagation();
+    if (window.bridge && window.bridge.copyItem) {
+      try { window.bridge.copyItem(item.dataset.id); } catch (err) {}
+    }
+  });
+  const deleteButton = document.createElement('button');
+  deleteButton.type = 'button';
+  deleteButton.className = 'card-button delete';
+  deleteButton.textContent = T.delete;
+  deleteButton.title = T.delete_title;
+  deleteButton.addEventListener('click', function (event) {
+    event.preventDefault();
+    event.stopPropagation();
+    if (window.bridge && window.bridge.deleteItem) {
+      try { window.bridge.deleteItem(item.dataset.id); } catch (err) {}
+    }
+  });
+  const collapseButton = document.createElement('button');
+  collapseButton.type = 'button';
+  collapseButton.className = 'card-button collapse';
+  collapseButton.textContent = T.collapse;
+  collapseButton.title = T.collapse_title;
+  collapseButton.addEventListener('click', function (event) {
+    event.preventDefault();
+    event.stopPropagation();
+    toggleCollapse(item);
+  });
+  const storeButton = document.createElement('button');
+  storeButton.type = 'button';
+  storeButton.className = 'card-button store';
+  storeButton.textContent = T.store_button;
+  storeButton.title = T.store_button;
+  storeButton.addEventListener('click', function (event) {
+    event.preventDefault();
+    event.stopPropagation();
+    if (window.bridge && window.bridge.storeItem) {
+      try { window.bridge.storeItem(item.dataset.id); } catch (err) {}
+    }
+  });
+  actions.append(copyButton, storeButton, deleteButton, collapseButton);
+
+  item.dataset.groupSize = (typeof data.group_size === 'number') ? String(data.group_size) : '1';
+  item.dataset.source = data.latex || '';
+  item.dataset.plain = data.plain || '';
+  const origin = document.createElement('div');
+  origin.className = 'card-origin';
+  origin.textContent = (data.ref ? '#' + data.ref : '')
+    + (data.origin ? '  ' + data.origin : '');
+  origin.title = origin.textContent;
+  const foot = document.createElement('div');
+  foot.className = 'card-foot';
+  foot.append(origin, actions);
+  item.append(handle, top, content, layer, foot);
+  const checkMark = data.check === 'ok' ? '✓' : (data.check === 'bad' ? '⚠' : '');
+  const noteText = [checkMark, data.note || ''].filter(Boolean).join(' ');
+  if (noteText) {
+    const note = document.createElement('div');
+    note.className = 'card-note';
+    note.textContent = noteText;
+    if (checkMark) {
+      note.title = data.check === 'ok' ? T.check_ok : T.check_bad;
+      if (data.check === 'bad') note.classList.add('failed');
+    }
+    top.appendChild(note);
+  }
+  const guards = Array.isArray(data.guards) ? data.guards : [];
+  if (guards.length) {
+    const guard = document.createElement('div');
+    guard.className = 'card-guard';
+    guard.textContent = guards.join('，');
+    guard.title = T.guard_title.replace('{text}', guards.join('；'));
+    item.insertBefore(guard, foot);
+  }
+  const pick = document.createElement('div');
+  pick.className = 'card-pick';
+  pick.title = T.pick_title;
+  pick.addEventListener('click', function (event) {
+    event.preventDefault();
+    event.stopPropagation();
+    togglePick(item.dataset.id);
+  });
+  item.appendChild(pick);
+  item._actions = data.actions || [];
+  item.dataset.caption = data.caption || '';
+  if (data.collapsed) setCollapsed(item, true);
+  item.addEventListener('click', function (event) {
+    if (Date.now() < suppressClickUntil) return;
+    if (event.target.closest('g[id]')) return;
+    if (event.target.closest('.card-button, .card-title, .drag-handle, .title-input, .card-pick')) return;
+    if (event.shiftKey) {
+      togglePick(item.dataset.id);
+    } else {
+      picked.clear();
+      picked.add(item.dataset.id);
+      syncPicked();
+    }
+    if (window.bridge && window.bridge.selectCard) {
+      try { window.bridge.selectCard(item.dataset.id); } catch (err) {}
+    }
+  });
+  return item;
+}
+
+function startTitleEdit(item) {
+  const title = item.querySelector('.card-title');
+  if (!title || title.querySelector('input')) return;
+  const previous = title.textContent || '';
+  const input = document.createElement('input');
+  input.className = 'title-input';
+  input.type = 'text';
+  input.value = previous;
+  title.textContent = '';
+  title.appendChild(input);
+  input.focus();
+  input.select();
+  let done = false;
+  const finish = function (save) {
+    if (done) return;
+    done = true;
+    const text = save ? input.value.trim() : previous;
+    title.textContent = text;
+    if (save && window.bridge && window.bridge.setTitle) {
+      try { window.bridge.setTitle(item.dataset.id, text); } catch (err) {}
+    }
+  };
+  input.addEventListener('keydown', function (event) {
+    if (event.key === 'Enter') { event.preventDefault(); finish(true); }
+    else if (event.key === 'Escape') { event.preventDefault(); finish(false); }
+  });
+  input.addEventListener('blur', function () { finish(true); });
+  input.addEventListener('click', function (event) { event.stopPropagation(); });
+  input.addEventListener('dblclick', function (event) { event.stopPropagation(); });
+}
+
+function selectCardById(itemId) {
+  clearSelection(false);
+  let target = null;
+  canvas.querySelectorAll('.math-item').forEach(function (el) {
+    const matched = el.dataset.id === itemId;
+    el.classList.toggle('selected', matched);
+    if (matched) target = el;
+  });
+  highlightGroup(target ? target.dataset.group : null);
+}
+
+function focusItem(itemId) {
+  const item = canvas.querySelector('.math-item[data-id="' + itemId + '"]');
+  if (!item) return;
+  const wrap = document.getElementById('canvas-wrap');
+  if (!wrap) return;
+  const ir = item.getBoundingClientRect();
+  const wr = wrap.getBoundingClientRect();
+  if (ir.right > wr.right) wrap.scrollLeft += ir.right - wr.right + 16;
+  if (ir.left < wr.left) wrap.scrollLeft -= wr.left - ir.left + 16;
+  if (ir.bottom > wr.bottom) wrap.scrollTop += ir.bottom - wr.bottom + 16;
+  if (ir.top < wr.top) wrap.scrollTop -= wr.top - ir.top + 16;
+}
+
+function setItemMeta(itemId, ref, group, color, origin, groupSize, sourcesJson) {
+  const item = canvas.querySelector('.math-item[data-id="' + itemId + '"]');
+  if (!item) return;
+  item.dataset.group = group || '';
+  if (color) item.style.setProperty('--group-color', color);
+  else item.style.removeProperty('--group-color');
+  const target = item.querySelector('.card-origin');
+  if (target) {
+    target.textContent = (ref ? '#' + ref : '') + (origin ? '  ' + origin : '');
+    target.title = target.textContent;
+  }
+  if (typeof groupSize === 'number') item.dataset.groupSize = String(groupSize);
+  if (Array.isArray(sourcesJson)) {
+    item._sources = sourcesJson.map(String);
+  } else if (typeof sourcesJson === 'string') {
+    try {
+      const parsed = JSON.parse(sourcesJson);
+      item._sources = Array.isArray(parsed) ? parsed.map(String) : [];
+    } catch (err) {}
+  }
+  if (activeGroup) highlightGroup(activeGroup);
+  scheduleAutoLayout(false);
+  refreshGroupFocusClasses();
+  updateGroupLinks();
+}
+
+function setCollapsedById(itemId, collapsed) {
+  const item = document.querySelector('.math-item[data-id="' + itemId + '"]');
+  if (!item) return;
+  setCollapsed(item, !!collapsed);
+  if (layoutMode === 'auto') scheduleAutoLayout(false);
+  else ensureFreeCanvasSize();
+}
+
+function setCollapsed(item, collapsed) {
+  item.classList.toggle('collapsed', collapsed);
+  const button = item.querySelector('.card-button.collapse');
+  if (button) button.textContent = collapsed ? T.expand_card : T.collapse_card;
+}
+
+async function toggleCollapse(item) {
+  const collapsed = !item.classList.contains('collapsed');
+  const content = item.querySelector('.item-content');
+  if (collapsed) {
+    clearSelection(false);
+    setHover(null);
+    hideBadge();
+    item.querySelectorAll('.hit-area').forEach(function (rect) { rect.remove(); });
+    const layer = item.querySelector('.action-layer');
+    if (layer) layer.textContent = '';
+  }
+  setCollapsed(item, collapsed);
+  content.textContent = '$$' + (item.dataset.source || '') + '$$';
+  try {
+    await queueTypeset(item);
+    if (!collapsed) {
+      installHitAreas(item);
+      installActionAreas(item);
+    }
+  } catch (err) {
+    content.classList.add('error');
+    content.textContent = String(err);
+  }
+  if (window.bridge && window.bridge.setCollapsed) {
+    try { window.bridge.setCollapsed(item.dataset.id, collapsed); } catch (err) {}
+  }
+  if (layoutMode === 'auto') scheduleAutoLayout(false);
+  else ensureFreeCanvasSize();
+}
+
+function typesetItem(item) {
+  const content = item.querySelector('.item-content');
+  return window.ensureMathJax().then(function () {
+    return MathJax.typesetPromise([content]);
+  });
+}
+
+function queueTypeset(item) {
+  const task = function () { return typesetItem(item); };
+  typesetQueue = typesetQueue.then(task, task);
+  return typesetQueue;
+}
+
+async function addItem(data) {
+  const item = createItemElement(data);
+  item.style.left = '0px';
+  item.style.top = '0px';
+  canvas.appendChild(item);
+  registerMeta(data.id, data.meta);
+  try {
+    await queueTypeset(item);
+    installHitAreas(item);
+    installActionAreas(item);
+  } catch (err) {
+    const content = item.querySelector('.item-content');
+    content.classList.add('error');
+    content.textContent = String(err);
+  }
+  if (layoutMode === 'auto') {
+    scheduleAutoLayout(true, item.dataset.id);
+  } else {
+    const pos = findFreeSpot(item);
+    updateEmptyHint();
+    focusItem(item.dataset.id);
+    sendPositions([{id: item.dataset.id, x: pos.x, y: pos.y}], true);
+  }
+}
+
+async function updateItem(itemId, source, meta, selectId, kind, note, plain, role) {
+  const item = Array.from(canvas.querySelectorAll('.math-item')).find(function (el) {
+    return el.dataset.id === itemId;
+  });
+  if (!item) return;
+  clearSelection(false);
+  setHover(null);
+  hideBadge();
+  registerMeta(itemId, meta);
+  item.dataset.kind = kind || 'expression';
+  item.dataset.role = role || '';
+  let noteElement = item.querySelector('.card-note');
+  if (note) {
+    if (!noteElement) {
+      noteElement = document.createElement('div');
+      noteElement.className = 'card-note';
+      const top = item.querySelector('.card-top');
+      if (top) {
+        top.appendChild(noteElement);
+      } else {
+        item.appendChild(noteElement);
+      }
+    }
+    noteElement.textContent = note;
+  } else if (noteElement) {
+    noteElement.remove();
+  }
+  item.dataset.source = source;
+  item.dataset.plain = plain || '';
+  const content = item.querySelector('.item-content');
+  content.classList.remove('error');
+  content.textContent = '$$' + source + '$$';
+  try {
+    await queueTypeset(item);
+    item.querySelectorAll('.hit-area').forEach(function (rect) { rect.remove(); });
+    installHitAreas(item);
+    installActionAreas(item);
+    if (selectId) selectById(selectId);
+  } catch (err) {
+    content.classList.add('error');
+    content.textContent = String(err);
+  }
+  if (layoutMode === 'auto') scheduleAutoLayout(false);
+  else ensureFreeCanvasSize();
+}
+
+async function setCanvas(items) {
+  clearCanvas();
+  for (const data of items) {
+    const item = createItemElement(data);
+    item.style.left = (data.x || 0) + 'px';
+    item.style.top = (data.y || 0) + 'px';
+    canvas.appendChild(item);
+    registerMeta(data.id, data.meta);
+    try {
+      await queueTypeset(item);
+      installHitAreas(item);
+      installActionAreas(item);
+    } catch (err) {
+      const content = item.querySelector('.item-content');
+      content.classList.add('error');
+      content.textContent = String(err);
+    }
+  }
+  updateEmptyHint();
+  if (layoutMode === 'auto') scheduleAutoLayout(false);
+  else ensureFreeCanvasSize();
+}
+
+function clearCanvas() {
+  clearSelection(false);
+  setHover(null);
+  hideBadge();
+  picked.clear();
+  selectionActions = [];
+  canvas.querySelectorAll('.math-item').forEach(function (item) { item.remove(); });
+  groupBoxMap.forEach(function (box) { box.remove(); });
+  groupBoxMap.clear();
+  nodeMeta = {};
+  updateEmptyHint();
+  updateGroupLinks();
+  if (layoutMode === 'auto') scheduleAutoLayout(false);
+  else ensureFreeCanvasSize();
+  syncPicked();
+}
+
+function removeItem(itemId) {
+  const item = Array.from(canvas.querySelectorAll('.math-item')).find(function (el) {
+    return el.dataset.id === itemId;
+  });
+  if (!item) return;
+  if (selectedId && selectedId.indexOf(itemId + '__') === 0) clearSelection(false);
+  unregisterMeta(itemId);
+  item.remove();
+  if (picked.delete(itemId)) syncPicked();
+  updateEmptyHint();
+  updateGroupLinks();
+  if (layoutMode === 'auto') scheduleAutoLayout(false);
+  else ensureFreeCanvasSize();
+}
+
+function hideSnapGuides() {
+  const vertical = document.getElementById('snap-guide-v');
+  const horizontal = document.getElementById('snap-guide-h');
+  if (vertical) vertical.style.display = 'none';
+  if (horizontal) horizontal.style.display = 'none';
+}
+
+function snapDragPosition(item, left, top) {
+  const GRID = 8;
+  const THRESHOLD = 6;
+  const canvasRect = canvas.getBoundingClientRect();
+  const width = item.offsetWidth;
+  const height = item.offsetHeight;
+  const xs = [0, canvas.clientWidth / 2, canvas.clientWidth];
+  const ys = [0, canvas.clientHeight / 2, canvas.clientHeight];
+  canvas.querySelectorAll('.math-item').forEach(function (other) {
+    if (other === item) return;
+    const rect = other.getBoundingClientRect();
+    const ox = rect.left - canvasRect.left;
+    const oy = rect.top - canvasRect.top;
+    xs.push(ox, ox + rect.width / 2, ox + rect.width);
+    ys.push(oy, oy + rect.height / 2, oy + rect.height);
+  });
+  let snappedLeft = Math.round(left / GRID) * GRID;
+  let snappedTop = Math.round(top / GRID) * GRID;
+  let guideX = null;
+  let guideY = null;
+  const xEdges = [left, left + width / 2, left + width];
+  let bestDx = THRESHOLD + 1;
+  for (let i = 0; i < xEdges.length; i += 1) {
+    for (let j = 0; j < xs.length; j += 1) {
+      const dx = xs[j] - xEdges[i];
+      if (Math.abs(dx) <= THRESHOLD && Math.abs(dx) < Math.abs(bestDx)) {
+        bestDx = dx;
+        guideX = xs[j];
+      }
+    }
+  }
+  if (guideX !== null) snappedLeft = left + bestDx;
+  const yEdges = [top, top + height / 2, top + height];
+  let bestDy = THRESHOLD + 1;
+  for (let i = 0; i < yEdges.length; i += 1) {
+    for (let j = 0; j < ys.length; j += 1) {
+      const dy = ys[j] - yEdges[i];
+      if (Math.abs(dy) <= THRESHOLD && Math.abs(dy) < Math.abs(bestDy)) {
+        bestDy = dy;
+        guideY = ys[j];
+      }
+    }
+  }
+  if (guideY !== null) snappedTop = top + bestDy;
+  const maxLeft = Math.max(0, canvas.clientWidth - width);
+  const maxTop = Math.max(0, canvas.clientHeight - height);
+  snappedLeft = Math.max(0, Math.min(snappedLeft, maxLeft));
+  snappedTop = Math.max(0, Math.min(snappedTop, maxTop));
+  return {
+    left: snappedLeft, top: snappedTop,
+    guideX: guideX, guideY: guideY, canvasRect: canvasRect
+  };
+}
+
+function showSnapGuides(snap) {
+  const vertical = document.getElementById('snap-guide-v');
+  const horizontal = document.getElementById('snap-guide-h');
+  if (!vertical || !horizontal) return;
+  if (snap.guideX !== null) {
+    vertical.style.display = 'block';
+    vertical.style.left = Math.round(snap.canvasRect.left + snap.guideX) + 'px';
+    vertical.style.top = Math.round(snap.canvasRect.top) + 'px';
+    vertical.style.height = Math.round(snap.canvasRect.height) + 'px';
+  } else {
+    vertical.style.display = 'none';
+  }
+  if (snap.guideY !== null) {
+    horizontal.style.display = 'block';
+    horizontal.style.top = Math.round(snap.canvasRect.top + snap.guideY) + 'px';
+    horizontal.style.left = Math.round(snap.canvasRect.left) + 'px';
+    horizontal.style.width = Math.round(snap.canvasRect.width) + 'px';
+  } else {
+    horizontal.style.display = 'none';
+  }
+}
+
+function pointInRect(x, y, rect) {
+  return x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom;
+}
+
+function groupHeaderAtPoint(clientX, clientY, excludeGroup) {
+  let found = null;
+  groupBoxMap.forEach(function (box, group) {
+    if (group === excludeGroup) return;
+    const rect = box.getBoundingClientRect();
+    const headerBottom = rect.top + GROUP_PAD_TOP + GROUP_HEADER_H + GROUP_HEADER_GAP;
+    if (clientX >= rect.left && clientX <= rect.right
+        && clientY >= rect.top && clientY <= headerBottom) {
+      found = group;
+    }
+  });
+  return found;
+}
+
+function requestGroupChange(itemId, group) {
+  if (window.bridge && window.bridge.setGroup) {
+    try { window.bridge.setGroup(itemId, group || ''); } catch (err) {}
+  }
+}
+
+function updatePinState(item, pinned, x, y) {
+  applyPinnedVisual(item, pinned);
+  if (pinned) {
+    item.style.left = x + 'px';
+    item.style.top = y + 'px';
+  }
+  if (window.bridge && window.bridge.setPinned) {
+    try {
+      window.bridge.setPinned(item.dataset.id, pinned ? x : 0, pinned ? y : 0, !!pinned);
+    } catch (err) {}
+  }
+  scheduleAutoLayout(false);
+}
+
+function togglePinned(itemId) {
+  const item = canvas.querySelector('.math-item[data-id="' + itemId + '"]');
+  if (!item || layoutMode !== 'auto') return;
+  if (isPinned(item)) {
+    updatePinState(item, false, 0, 0);
+  } else {
+    const x = parseFloat(item.style.left) || 0;
+    const y = parseFloat(item.style.top) || 0;
+    updatePinState(item, true, x, y);
+  }
+  scheduleAutoLayout(false);
+}
+
+function dragPairKey(dragged, other) {
+  const kindA = dragged.dataset.kind || 'expression';
+  const kindB = other.dataset.kind || 'expression';
+  const roleA = dragged.dataset.role || (kindA === 'expression' ? 'expression' : '');
+  const roleB = other.dataset.role || (kindB === 'expression' ? 'expression' : '');
+  if (kindA === 'point' && kindB === 'point') return 'point_pair';
+  if ((kindA === 'point' && roleB === 'line') || (kindB === 'point' && roleA === 'line')) {
+    return 'point_line';
+  }
+  if (kindA === 'equation' && kindB === 'equation') return 'system';
+  if (roleA === 'expression' && roleB === 'expression') return 'expression_pair';
+  return '';
+}
+
+function dragTargetEntry(item, entries, clientX, clientY) {
+  if (!entries.length) return null;
+  const atPointer = entries.find(function (entry) {
+    return pointInRect(clientX, clientY, entry.item.getBoundingClientRect());
+  });
+  if (atPointer) return atPointer;
+  const rect = item.getBoundingClientRect();
+  const centerX = rect.left + rect.width / 2;
+  const centerY = rect.top + rect.height / 2;
+  const atCenter = entries.find(function (entry) {
+    return pointInRect(centerX, centerY, entry.item.getBoundingClientRect());
+  });
+  if (atCenter) return atCenter;
+  return entries[0];
+}
+
+function hideDragHints() {
+  const layer = document.getElementById('drag-hints');
+  if (!layer) return;
+  layer.classList.remove('active');
+  layer.innerHTML = '';
+  dragHints = [];
+}
+
+function updateDragHints(item, clientX, clientY) {
+  if (!dragHints.length) return;
+  const rect = item.getBoundingClientRect();
+  const overlaps = [];
+  dragHints.forEach(function (entry) {
+    const box = entry.item.getBoundingClientRect();
+    entry.el.style.left = box.left + 'px';
+    entry.el.style.top = box.top + 'px';
+    entry.el.style.width = box.width + 'px';
+    entry.el.style.height = box.height + 'px';
+    entry.el.classList.remove('over');
+    const area = overlapArea(rect, box, 8);
+    if (area > 0) overlaps.push({item: entry.item, el: entry.el, area: area});
+  });
+  overlaps.sort(function (a, b) { return b.area - a.area; });
+  const target = dragTargetEntry(item, overlaps, clientX, clientY);
+  if (target) target.el.classList.add('over');
+}
+
+function showDragHints(item, clientX, clientY) {
+  const layer = document.getElementById('drag-hints');
+  if (!layer) return;
+  layer.innerHTML = '';
+  dragHints = [];
+  canvas.querySelectorAll('.math-item').forEach(function (other) {
+    if (other === item) return;
+    const compatible = !!dragPairKey(item, other);
+    const box = document.createElement('div');
+    box.className = 'drag-hint ' + (compatible ? 'ok' : 'no');
+    const label = document.createElement('span');
+    label.className = 'drag-hint-label';
+    label.textContent = compatible ? T.drag_ok : T.drag_no;
+    box.appendChild(label);
+    layer.appendChild(box);
+    dragHints.push({item: other, el: box});
+  });
+  layer.classList.add('active');
+  updateDragHints(item, clientX, clientY);
+}
+
+function startDrag(event) {
+  if (event.button !== 0) return;
+  const item = event.currentTarget.closest('.math-item');
+  if (!item) return;
+  event.preventDefault();
+  event.stopPropagation();
+  hideSnapGuides();
+  dragState = {
+    item: item,
+    pointerId: event.pointerId,
+    startX: event.clientX,
+    startY: event.clientY,
+    originLeft: parseFloat(item.style.left) || 0,
+    originTop: parseFloat(item.style.top) || 0,
+    moved: false
+  };
+  item.classList.add('dragging');
+  item.style.zIndex = 9;
+  try { event.currentTarget.setPointerCapture(event.pointerId); } catch (err) {}
+  clearSelection(false);
+  setHover(null);
+  hideBadge();
+  showDragHints(item, event.clientX, event.clientY);
+}
+
+function moveDrag(event) {
+  if (!dragState) return;
+  const dx = event.clientX - dragState.startX;
+  const dy = event.clientY - dragState.startY;
+  if (Math.abs(dx) + Math.abs(dy) > 3) dragState.moved = true;
+  const item = dragState.item;
+  let left = dragState.originLeft + dx;
+  let top = dragState.originTop + dy;
+  left = Math.max(0, Math.min(left, canvas.clientWidth - item.offsetWidth));
+  top = Math.max(0, Math.min(top, canvas.clientHeight - item.offsetHeight));
+  const snapped = snapDragPosition(item, left, top);
+  item.style.left = snapped.left + 'px';
+  item.style.top = snapped.top + 'px';
+  showSnapGuides(snapped);
+  updateDragHints(item, event.clientX, event.clientY);
+}
+
+function endDrag(event) {
+  if (!dragState) return;
+  const state = dragState;
+  dragState = null;
+  hideDragHints();
+  hideSnapGuides();
+  const item = state.item;
+  item.classList.remove('dragging');
+  item.style.zIndex = '';
+  try { event.currentTarget.releasePointerCapture(state.pointerId); } catch (err) {}
+  if (!state.moved) return;
+  suppressClickUntil = Date.now() + 300;
+  const storage = document.getElementById('storage-panel');
+  if (storage) {
+    const bounds = storage.getBoundingClientRect();
+    if (event.clientX >= bounds.left && event.clientX <= bounds.right
+        && event.clientY >= bounds.top && event.clientY <= bounds.bottom) {
+      item.style.left = state.originLeft + 'px';
+      item.style.top = state.originTop + 'px';
+      if (window.bridge && window.bridge.storeItem) {
+        try { window.bridge.storeItem(item.dataset.id); } catch (err) {}
+      }
+      return;
+    }
+  }
+  if (layoutMode === 'auto') {
+    const headerGroup = groupHeaderAtPoint(
+      event.clientX, event.clientY, item.dataset.group || '');
+    if (headerGroup) {
+      if (isPinned(item)) updatePinState(item, false, 0, 0);
+      requestGroupChange(item.dataset.id, headerGroup);
+      item.style.left = state.originLeft + 'px';
+      item.style.top = state.originTop + 'px';
+      scheduleAutoLayout(false);
+      return;
+    }
+  }
+  const rect = item.getBoundingClientRect();
+  const overlaps = overlappingItems(rect, item, 8);
+  if (overlaps.length > 0) {
+    item.style.left = state.originLeft + 'px';
+    item.style.top = state.originTop + 'px';
+    item.classList.add('collision');
+    setTimeout(function () { item.classList.remove('collision'); }, 450);
+    const target = dragTargetEntry(item, overlaps, event.clientX, event.clientY);
+    const pairKey = target ? dragPairKey(item, target.item) : '';
+    if (pairKey && window.bridge) {
+      const draggedId = item.dataset.id;
+      const targetId = target.item.dataset.id;
+      try {
+        if (pairKey === 'point_pair' && window.bridge.openPointPair) {
+          window.bridge.openPointPair(draggedId, targetId);
+        } else if (pairKey === 'point_line' && window.bridge.openPointLine) {
+          const pointId = item.dataset.kind === 'point' ? draggedId : targetId;
+          const lineId = item.dataset.kind === 'point' ? targetId : draggedId;
+          window.bridge.openPointLine(pointId, lineId);
+        } else if (pairKey === 'system' && window.bridge.openSystem) {
+          window.bridge.openSystem(draggedId, targetId);
+        } else if (pairKey === 'expression_pair' && window.bridge.openExpressionPair) {
+          window.bridge.openExpressionPair(draggedId, targetId);
+        }
+      } catch (err) {}
+    }
+    return;
+  }
+  const dropX = parseFloat(item.style.left) || 0;
+  const dropY = parseFloat(item.style.top) || 0;
+  if (layoutMode === 'free') {
+    if (window.bridge && window.bridge.moveItem) {
+      try { window.bridge.moveItem(item.dataset.id, dropX, dropY); } catch (err) {}
+    }
+    ensureFreeCanvasSize();
+    return;
+  }
+  const ownGroup = item.dataset.group || '';
+  const wasPinned = isPinned(item);
+  const ownBox = ownGroup ? groupBoxMap.get(ownGroup) : null;
+  const inOwnBox = ownBox
+    ? pointInRect(event.clientX, event.clientY, ownBox.getBoundingClientRect())
+    : false;
+  if (ownGroup && !inOwnBox && !wasPinned) {
+    requestGroupChange(item.dataset.id, '');
+  }
+  if (!wasPinned && ownGroup && inOwnBox) {
+    item.style.left = state.originLeft + 'px';
+    item.style.top = state.originTop + 'px';
+    scheduleAutoLayout(false);
+    return;
+  }
+  updatePinState(item, true, dropX, dropY);
+  scheduleAutoLayout(false);
+}
+
+document.addEventListener('click', function (event) {
+  if (Date.now() < suppressClickUntil) return;
+  if (badge.contains(event.target)) return;
+  if (event.target.closest && event.target.closest('#toolbar')) return;
+  const action = interactiveAt(event.target);
+  if (action) {
+    performAction(action);
+    return;
+  }
+  const target = event.target;
+  const group = target && target.closest ? target.closest('g[id*="__l"]') : null;
+  if (group) {
+    selectNode(group);
+  } else if (!(target && target.closest && target.closest('.math-item'))) {
+    clearPicked();
+    clearSelection(true);
+  }
+});
+document.addEventListener('mousemove', function (event) {
+  if (dragState || nodeDrag) return;
+  if (badge.contains(event.target)) return;
+  const action = interactiveAt(event.target);
+  if (action) {
+    const group = document.getElementById(action.id);
+    if (group) setHover(group);
+    showBadge(action);
+    return;
+  }
+  hideBadge();
+  const target = event.target;
+  const group = target && target.closest ? target.closest('g[id*="__l"]') : null;
+  setHover(group);
+});
+document.addEventListener('mouseout', function (event) {
+  if (!event.relatedTarget) {
+    setHover(null);
+    hideBadge();
+  }
+});
+window.addEventListener('scroll', function () {
+  hideSelection();
+  hideBadge();
+}, true);
+window.addEventListener('resize', function () {
+  if (selectedId) selectById(selectedId);
+});
+badge.addEventListener('click', function (event) {
+  event.stopPropagation();
+  if (actionTarget) performAction(actionTarget);
+});
+const transformButton = document.getElementById('transform-button');
+transformButton.addEventListener('click', function (event) {
+  event.stopPropagation();
+  if (!selectedId) return;
+  const group = document.getElementById(selectedId);
+  const item = group ? group.closest('.math-item') : null;
+  if (item && window.bridge && window.bridge.transform) {
+    try { window.bridge.transform(item.dataset.id, selectedId); } catch (err) {}
+  }
+});
+const nodeHandle = document.getElementById('node-handle');
+nodeHandle.addEventListener('pointerdown', startNodeDrag);
+nodeHandle.addEventListener('pointermove', moveNodeDrag);
+nodeHandle.addEventListener('pointerup', endNodeDrag);
+nodeHandle.addEventListener('pointercancel', endNodeDrag);
+nodeHandle.addEventListener('click', function (event) { event.stopPropagation(); });
+
+const storageFilter = document.getElementById('storage-filter');
+if (storageFilter) storageFilter.addEventListener('input', filterStorage);
+
+function setupBridge() {
+  if (window.QWebChannel && window.qt && qt.webChannelTransport) {
+    new QWebChannel(qt.webChannelTransport, function (channel) {
+      window.bridge = channel.objects.bridge;
+    });
+  }
+}
+
+function refreshHitAreas() {
+  hideBadge();
+  setHover(null);
+  canvas.querySelectorAll('.math-item').forEach(function (item) {
+    item.querySelectorAll('.hit-area').forEach(function (rect) { rect.remove(); });
+    installHitAreas(item);
+    installActionAreas(item);
+  });
+  if (selectedId) selectById(selectedId);
+}
+
+function setFontSize(px) {
+  const value = Math.max(24, Math.min(96, Number(px) || 42));
+  canvas.style.fontSize = value + 'px';
+  refreshHitAreas();
+  if (layoutMode === 'auto') scheduleAutoLayout(false);
+  else ensureFreeCanvasSize();
+}
+
+(function () {
+  const wrap = document.getElementById('canvas-wrap');
+  if (!wrap) return;
+  if (typeof ResizeObserver !== 'undefined') {
+    let lastWidth = wrap.clientWidth;
+    const observer = new ResizeObserver(function () {
+      const width = wrap.clientWidth;
+      if (width === lastWidth) return;
+      lastWidth = width;
+      if (layoutMode === 'auto') scheduleAutoLayout(false);
+      else ensureFreeCanvasSize();
+    });
+    observer.observe(wrap);
+  } else {
+    window.addEventListener('resize', function () {
+      if (layoutMode === 'auto') scheduleAutoLayout(false);
+      else ensureFreeCanvasSize();
+    });
+  }
+})();
+
+setupBridge();
+applyScrollbarTheme();
+updateEmptyHint();
+scheduleAutoLayout(false);
+let storageWidth = 260;
+
+function setStorageWidth(width) {
+  const value = Math.max(160, Math.min(520, Math.round(width)));
+  storageWidth = value;
+  const storage = document.getElementById('storage-panel');
+  const wrap = document.getElementById('canvas-wrap');
+  const resizer = document.getElementById('storage-resizer');
+  if (storage) storage.style.width = value + 'px';
+  if (wrap) wrap.style.left = value + 'px';
+  if (resizer) resizer.style.left = value + 'px';
+  if (layoutMode === 'auto') scheduleAutoLayout(false);
+  else ensureFreeCanvasSize();
+}
+
+(function () {
+  const resizer = document.getElementById('storage-resizer');
+  if (!resizer) return;
+  let dragging = false;
+  let startX = 0;
+  let startWidth = 0;
+  resizer.addEventListener('pointerdown', function (event) {
+    if (event.button !== 0) return;
+    event.preventDefault();
+    event.stopPropagation();
+    dragging = true;
+    startX = event.clientX;
+    startWidth = storageWidth;
+    try { resizer.setPointerCapture(event.pointerId); } catch (err) {}
+  });
+  resizer.addEventListener('pointermove', function (event) {
+    if (!dragging) return;
+    setStorageWidth(startWidth + event.clientX - startX);
+  });
+  resizer.addEventListener('pointerup', function (event) {
+    if (!dragging) return;
+    dragging = false;
+    try { resizer.releasePointerCapture(event.pointerId); } catch (err) {}
+    if (window.bridge && window.bridge.setStorageWidth) {
+      try { window.bridge.setStorageWidth(storageWidth); } catch (err) {}
+    }
+  });
+})();
+
+document.getElementById('add-fab').addEventListener('click', function (event) {
+  event.preventDefault();
+  event.stopPropagation();
+  if (window.bridge && window.bridge.openAdd) {
+    try { window.bridge.openAdd(); } catch (err) {}
+  }
+});
+
+function hideCardMenu() {
+  const menu = document.getElementById('card-menu');
+  if (menu) menu.style.display = 'none';
+}
+
+function syncPicked() {
+  canvas.querySelectorAll('.math-item').forEach(function (el) {
+    const active = picked.size >= 2 && picked.has(el.dataset.id);
+    el.classList.toggle('picked', active);
+    const marker = el.querySelector('.card-pick');
+    if (marker) marker.textContent = active ? '✓' : '';
+  });
+  if (window.bridge && window.bridge.setPicked) {
+    try { window.bridge.setPicked(JSON.stringify(Array.from(picked))); } catch (err) {}
+  }
+}
+
+function togglePick(itemId) {
+  if (!itemId) return;
+  if (picked.has(itemId)) picked.delete(itemId); else picked.add(itemId);
+  syncPicked();
+}
+
+function clearPicked() {
+  if (picked.size === 0) return;
+  picked.clear();
+  syncPicked();
+}
+
+function setSelection(actions) {
+  selectionActions = Array.isArray(actions) ? actions : [];
+}
+
+function setCardMeta(itemId, caption, actions) {
+  const item = document.querySelector('.math-item[data-id="' + itemId + '"]');
+  if (!item) return;
+  item.dataset.caption = caption || '';
+  item._actions = actions || [];
+}
+
+function menuHead(text) {
+  const head = document.createElement('div');
+  head.className = 'menu-head';
+  head.textContent = text;
+  return head;
+}
+
+function menuSeparator() {
+  const sep = document.createElement('div');
+  sep.className = 'sep';
+  return sep;
+}
+
+function menuButton(label, action, options) {
+  const opts = options || {};
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.textContent = (opts.disabled && opts.reason) ? label + '（' + opts.reason + '）' : label;
+  if (opts.disabled) {
+    button.classList.add('disabled');
+    button.title = opts.reason || '';
+  } else {
+    button.addEventListener('click', function (event) {
+      event.preventDefault();
+      event.stopPropagation();
+      hideCardMenu();
+      action();
+    });
+  }
+  if (opts.hint && !opts.disabled) button.title = opts.hint;
+  if (opts.danger) button.style.color = 'var(--danger)';
+  return button;
+}
+
+function runAction(key, ids) {
+  if (!key) return;
+  if (window.bridge && window.bridge.runAction) {
+    try { window.bridge.runAction(key, JSON.stringify(ids || [])); } catch (err) {}
+  }
+}
+
+const ACTION_LIMIT = 12;
+const ACTION_GROUP_LIMIT = 6;
+
+function appendActionGroups(menu, actions, itemId, clientX, clientY, expanded) {
+  const visible = [];
+  const perGroup = {};
+  actions.forEach(function (entry) {
+    if (expanded) { visible.push(entry); return; }
+    const group = entry.group || '';
+    perGroup[group] = (perGroup[group] || 0) + 1;
+    if (visible.length >= ACTION_LIMIT) return;
+    if (perGroup[group] > ACTION_GROUP_LIMIT) return;
+    visible.push(entry);
+  });
+  let currentGroup = null;
+  visible.forEach(function (entry) {
+    if (entry.group !== currentGroup) {
+      currentGroup = entry.group;
+      menu.appendChild(menuHead(currentGroup || ''));
+    }
+    menu.appendChild(menuButton(entry.label, function () { runAction(entry.key, [itemId]); },
+      {disabled: !entry.enabled, reason: entry.reason, hint: entry.hint}));
+  });
+  const hidden = actions.length - visible.length;
+  if (hidden > 0) {
+    menu.appendChild(menuButton(T.more_actions.replace('{count}', String(hidden)), function () {
+      openCardMenu(itemId, clientX, clientY, true);
+    }));
+  }
+}
+
+function openCardMenu(itemId, clientX, clientY, expanded) {
+  const menu = document.getElementById('card-menu');
+  const item = document.querySelector('.math-item[data-id="' + itemId + '"]');
+  if (!menu || !item) return;
+  menu.innerHTML = '';
+  const multi = picked.size >= 2 && picked.has(itemId) && (selectionActions || []).length > 0;
+  if (multi) {
+    menu.appendChild(menuHead(T.selection_head.replace('{count}', String(picked.size))));
+    const ids = Array.from(picked);
+    (selectionActions || []).forEach(function (entry) {
+      menu.appendChild(menuButton(entry.label, function () { runAction(entry.key, ids); },
+        {disabled: !entry.enabled, reason: entry.reason}));
+    });
+  } else {
+    if (item.dataset.caption) menu.appendChild(menuHead(item.dataset.caption));
+    appendActionGroups(menu, item._actions || [], itemId, clientX, clientY, false);
+  }
+  menu.appendChild(menuSeparator());
+  menu.appendChild(menuButton(T.copy, function () {
+    if (window.bridge && window.bridge.copyItem) {
+      try { window.bridge.copyItem(itemId); } catch (err) {}
+    }
+  }));
+  menu.appendChild(menuButton(picked.has(itemId) ? T.pick_remove : T.pick_add, function () {
+    togglePick(itemId);
+  }));
+  if (Number(item.dataset.groupSize) > 1) {
+    menu.appendChild(menuButton(T.fold_group, function () {
+      runAction('collapse_group', [itemId]);
+    }));
+    menu.appendChild(menuButton(T.expand_group, function () {
+      runAction('expand_group', [itemId]);
+    }));
+  }
+  menu.appendChild(menuButton(item.classList.contains('collapsed') ? T.expand_card : T.collapse_card,
+    function () { toggleCollapse(item); }));
+  if (layoutMode === 'auto') {
+    menu.appendChild(menuButton(isPinned(item) ? T.unpin : T.pin, function () {
+      togglePinned(itemId);
+    }));
+  }
+  const currentGroup = item.dataset.group || '';
+  if (currentGroup) {
+    menu.appendChild(menuButton(T.remove_group, function () {
+      requestGroupChange(itemId, '');
+      scheduleAutoLayout(false);
+    }));
+  }
+  const groups = [];
+  canvas.querySelectorAll('.math-item').forEach(function (other) {
+    const group = other.dataset.group || '';
+    if (group && group !== currentGroup && groups.indexOf(group) === -1) {
+      groups.push(group);
+    }
+  });
+  if (groups.length) {
+    menu.appendChild(menuHead(T.join_group));
+    groups.forEach(function (group) {
+      menu.appendChild(menuButton(
+        (T.join_group_item || '加入步骤组 {group}').replace('{group}', group),
+        function () {
+          if (isPinned(item)) updatePinState(item, false, 0, 0);
+          requestGroupChange(itemId, group);
+          scheduleAutoLayout(false);
+        }));
+    });
+  }
+  menu.appendChild(menuButton(T.delete, function () {
+    if (window.bridge && window.bridge.deleteItem) {
+      try { window.bridge.deleteItem(itemId); } catch (err) {}
+    }
+  }, {danger: true}));
+  menu.style.display = 'block';
+  const rect = menu.getBoundingClientRect();
+  menu.style.left = Math.max(8, Math.min(clientX, window.innerWidth - rect.width - 8)) + 'px';
+  menu.style.top = Math.max(8, Math.min(clientY, window.innerHeight - rect.height - 8)) + 'px';
+}
+
+document.addEventListener('click', hideCardMenu);
+document.addEventListener('scroll', hideCardMenu, true);
+document.addEventListener('keydown', function (event) {
+  if (event.key === 'Escape') {
+    hideCardMenu();
+    if (focusedGroup) {
+      focusedGroup = null;
+      refreshGroupFocusClasses();
+      updateGroupLinks();
+    }
+  }
+});
+
+canvas.addEventListener('mouseover', function (event) {
+  const target = event.target;
+  const card = target && target.closest ? target.closest('.math-item') : null;
+  const box = target && target.closest ? target.closest('.group-box') : null;
+  let group = '';
+  if (card) group = card.dataset.group || '';
+  else if (box) group = box.dataset.group || '';
+  const next = group || null;
+  if (next === hoveredGroup) return;
+  hoveredGroup = next;
+  clearGroupHoverClasses();
+  if (hoveredGroup) {
+    canvas.querySelectorAll('.math-item').forEach(function (el) {
+      if ((el.dataset.group || '') === hoveredGroup) el.classList.add('group-hover');
+    });
+    const boxEl = groupBoxMap.get(hoveredGroup);
+    if (boxEl) boxEl.classList.add('group-hover');
+  }
+  updateGroupLinks();
+});
+
+canvas.addEventListener('mouseleave', function () {
+  if (!hoveredGroup) return;
+  hoveredGroup = null;
+  clearGroupHoverClasses();
+  updateGroupLinks();
+});
+
+setTimeout(function () {
+  window.ensureMathJax().catch(function () {});
+}, 300);
+
+</script>
+</body>
+</html>

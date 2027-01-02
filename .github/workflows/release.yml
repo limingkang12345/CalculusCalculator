@@ -1,0 +1,214 @@
+name: Release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "只构建不上传"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-main
+  cancel-in-progress: false
+
+env:
+  PYTHON_VERSION: "3.12"
+  PYTHONUTF8: "1"
+  PYTHONUNBUFFERED: "1"
+
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      run: ${{ steps.v.outputs.run }}
+      dry_run: ${{ steps.v.outputs.dry_run }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: v
+        env:
+          DRY_RUN: ${{ inputs.dry_run || false }}
+          GITHUB_REF: ${{ github.ref }}
+        run: |
+          python - <<'PY' >> "$GITHUB_OUTPUT"
+          import ast, json, os, pathlib, subprocess, sys, urllib.error, urllib.request
+          src = pathlib.Path("infra/settings.py").read_text(encoding="utf-8")
+          ver = next(
+              n.value.value for n in ast.parse(src).body
+              if isinstance(n, ast.Assign) and getattr(n.targets[0], "id", "") == "APP_VERSION"
+          )
+          dry = "true" if os.environ.get("DRY_RUN") == "true" else "false"
+          if dry != "true" and os.environ.get("GITHUB_REF") != "refs/heads/main":
+              sys.exit("只允许在 main 上执行正式发布")
+          notes = pathlib.Path("update.md").read_text(encoding="utf-8")
+          if f"v{ver}" not in notes:
+              sys.exit(f"update.md 尚未更新到 v{ver}")
+          tag = subprocess.run(
+              ["git", "ls-remote", "--tags", "origin", f"refs/tags/v{ver}"],
+              capture_output=True, text=True,
+          ).stdout.strip()
+          has_pypi = False
+          try:
+              data = json.load(urllib.request.urlopen(
+                  "https://pypi.org/pypi/CalculusCalculator/json", timeout=20))
+              has_pypi = ver in data.get("releases", {})
+          except urllib.error.HTTPError as e:
+              if e.code != 404:
+                  raise
+          run = dry == "true" or not tag or not has_pypi
+          print(f"version={ver}")
+          print(f"dry_run={dry}")
+          print(f"run={'true' if run else 'false'}")
+          if not run:
+              print(f"v{ver} 已发布（tag 存在且 PyPI 已有），跳过", file=sys.stderr)
+          PY
+
+  wheel:
+    needs: gate
+    if: needs.gate.outputs.run == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "${{ env.PYTHON_VERSION }}"
+          cache: pip
+      - run: pip install -r requirements-build.txt
+      - name: 组装发布副本并执行 replace.py
+        run: |
+          mkdir -p staging/CalculusCalculator
+          git archive HEAD | tar -x -C staging/CalculusCalculator
+          (cd staging/CalculusCalculator && python replace.py)
+          cd staging && python -m build && twine check dist/*
+      - name: 产物断言与安装冒烟
+        env:
+          VERSION: ${{ needs.gate.outputs.version }}
+        run: |
+          python scripts/check_pypi_wheel.py staging/dist/*.whl --version "$VERSION"
+          python -m venv /tmp/smoke
+          /tmp/smoke/bin/pip install --no-deps staging/dist/*.whl
+          /tmp/smoke/bin/python -c "import CalculusCalculator as c, os; assert c.__version__ == os.environ['VERSION']; print('wheel 安装成功', c.__version__)"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pypi-dist
+          path: staging/dist/*
+
+  pypi:
+    needs: [gate, wheel]
+    if: needs.gate.outputs.run == 'true' && needs.gate.outputs.dry_run != 'true'
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/p/CalculusCalculator
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: pypi-dist
+          path: dist
+      - uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          packages-dir: dist
+          skip-existing: true
+          attestations: true
+
+  cxfreeze-win:
+    needs: gate
+    if: needs.gate.outputs.run == 'true'
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "${{ env.PYTHON_VERSION }}"
+          cache: pip
+      - run: pip install -r requirements.txt -r requirements-build.txt
+      - name: cx_Freeze 构建
+        run: python setup.py build
+      - name: 启动冒烟
+        shell: pwsh
+        run: |
+          $exe = Get-ChildItem build -Recurse -Filter CalculusCalculator.exe -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not $exe) { throw "未找到 CalculusCalculator.exe" }
+          $p = Start-Process -FilePath $exe.FullName -PassThru
+          try {
+              Start-Sleep -Seconds 8
+              if ($p.HasExited) { throw "进程提前退出，退出码 $($p.ExitCode)" }
+          } finally {
+              if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue }
+          }
+      - name: 7z 压缩
+        shell: pwsh
+        run: ./scripts/package_cxfreeze.ps1 -Version "${{ needs.gate.outputs.version }}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bin-cxfreeze
+          path: release/*
+
+  nuitka-win:
+    needs: gate
+    if: needs.gate.outputs.run == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "${{ env.PYTHON_VERSION }}"
+          cache: pip
+      - run: pip install -r requirements.txt -r requirements-build.txt
+      - uses: actions/cache@v4
+        with:
+          path: ~/AppData/Local/Nuitka/Nuitka/Cache
+          key: nuitka-cache-${{ env.PYTHON_VERSION }}-${{ hashFiles('requirements-build.txt') }}
+      - name: 安装 NSIS
+        shell: pwsh
+        run: choco install nsis -y --no-progress
+      - name: Nuitka 构建
+        shell: pwsh
+        run: ./scripts/build_nuitka.ps1 -Mode standalone -Installer -Jobs $env:NUMBER_OF_PROCESSORS
+      - name: 7z 压缩与安装程序归档
+        shell: pwsh
+        run: ./scripts/package_nuitka.ps1 -Version "${{ needs.gate.outputs.version }}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bin-nuitka
+          path: release/*
+
+  release:
+    needs: [gate, wheel, pypi, cxfreeze-win, nuitka-win]
+    if: needs.gate.outputs.run == 'true' && needs.gate.outputs.dry_run != 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: bin-*
+          path: release
+          merge-multiple: true
+      - name: 创建或更新 Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: v${{ needs.gate.outputs.version }}
+        run: |
+          ls -lh release
+          count=$(find release -maxdepth 1 -type f | wc -l)
+          if [ "$count" -ne 3 ]; then
+            echo "期望 3 个附件，实际 $count 个"
+            exit 1
+          fi
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" release/* --clobber
+          else
+            gh release create "$TAG" release/* --target "$GITHUB_SHA" --title "$TAG" --notes-file update.md
+          fi

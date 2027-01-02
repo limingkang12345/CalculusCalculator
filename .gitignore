@@ -14,5 +14,8 @@ activate.bat
 mkdocs.yml
 test
 test.py
-replace.py
 i18n/update_translations.py
+release
+staging
+dist
+*.7z
