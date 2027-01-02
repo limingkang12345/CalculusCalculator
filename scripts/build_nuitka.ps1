@@ -151,6 +151,60 @@ $nuitkaArgs = @(
     "--nofollow-import-to=infra.webview.$OtherBackend",
     "--nofollow-import-to=sympy.*.tests",
     "--nofollow-import-to=sympy.*.benchmarks",
+    "--nofollow-import-to=PySide6.QtWebEngineWidgets",
+    "--nofollow-import-to=PySide6.QtWebEngineCore",
+    "--nofollow-import-to=PySide6.QtWebEngineQuick",
+    "--nofollow-import-to=sympy.vector",
+    "--nofollow-import-to=sympy.vector.*",
+    "--nofollow-import-to=sympy.codegen",
+    "--nofollow-import-to=sympy.codegen.*",
+    "--nofollow-import-to=sympy.categories",
+    "--nofollow-import-to=sympy.categories.*",
+    "--nofollow-import-to=sympy.plotting.pygletplot.*",
+    "--nofollow-import-to=sympy.printing.c",
+    "--nofollow-import-to=sympy.printing.cxx",
+    "--nofollow-import-to=sympy.printing.fortran",
+    "--nofollow-import-to=sympy.printing.pytorch",
+    "--nofollow-import-to=sympy.printing.rust",
+    "--nofollow-import-to=sympy.printing.tensorflow",
+    "--nofollow-import-to=sympy.assumptions.facts",
+    "--nofollow-import-to=sympy.assumptions.handlers",
+    "--nofollow-import-to=sympy.assumptions.handlers.*",
+    "--nofollow-import-to=sympy.assumptions.lra_satask",
+    "--nofollow-import-to=sympy.assumptions.predicates",
+    "--nofollow-import-to=sympy.assumptions.predicates.*",
+    "--nofollow-import-to=sympy.assumptions.satask",
+    "--nofollow-import-to=sympy.assumptions.sathandlers",
+    "--nofollow-import-to=sympy.combinatorics.coset_table",
+    "--nofollow-import-to=sympy.combinatorics.fp_groups",
+    "--nofollow-import-to=sympy.combinatorics.galois",
+    "--nofollow-import-to=sympy.combinatorics.homomorphisms",
+    "--nofollow-import-to=sympy.combinatorics.rewritingsystem",
+    "--nofollow-import-to=sympy.combinatorics.rewritingsystem_fsm",
+    "--nofollow-import-to=sympy.combinatorics.testutil",
+    "--nofollow-import-to=sympy.tensor.array.array_derivatives",
+    "--nofollow-import-to=sympy.tensor.array.expressions",
+    "--nofollow-import-to=sympy.tensor.array.expressions.*",
+    "--nofollow-import-to=sympy.matrices.expressions.applyfunc",
+    "--nofollow-import-to=sympy.matrices.expressions.factorizations",
+    "--nofollow-import-to=sympy.matrices.expressions.fourier",
+    "--nofollow-import-to=sympy.matrices.normalforms",
+    "--nofollow-import-to=sympy.polys.dispersion",
+    "--nofollow-import-to=sympy.polys.distributedmodules",
+    "--nofollow-import-to=sympy.polys.domains.quotientring",
+    "--nofollow-import-to=sympy.polys.matrices._dfm",
+    "--nofollow-import-to=sympy.polys.polymatrix",
+    "--nofollow-import-to=sympy.physics.control",
+    "--nofollow-import-to=sympy.physics.control.*",
+    "--nofollow-import-to=sympy.logic.algorithms",
+    "--nofollow-import-to=sympy.logic.algorithms.*",
+    "--nofollow-import-to=sympy.sets.handlers.add",
+    "--nofollow-import-to=sympy.sets.handlers.mul",
+    "--nofollow-import-to=sympy.sets.handlers.power",
+    "--nofollow-import-to=sympy.integrals.prde",
+    "--nofollow-import-to=sympy.integrals.rde",
+    "--nofollow-import-to=sympy.concrete.delta",
+    "--nofollow-import-to=sympy.discrete.recurrences",
     "--output-dir=$OutputDir",
     "--output-filename=$OutputName",
     "--include-module=matplotlib.backends.backend_agg",
@@ -285,16 +339,16 @@ Write-Host "  输出位置: $distDir" -ForegroundColor White
 Write-Host "  可执行文件: $exePath" -ForegroundColor White
 
 if ($Installer) {
-    $installer = $null
+    $installerItem = $null
     $namedInstaller = Join-Path $OutputDir $InstallerName
     if (Test-Path -LiteralPath $namedInstaller) {
-        $installer = Get-Item -LiteralPath $namedInstaller
+        $installerItem = Get-Item -LiteralPath $namedInstaller
     } elseif (Test-Path -LiteralPath $OutputDir) {
-        $installer = Get-ChildItem -LiteralPath $OutputDir -Filter "*-setup.exe" -File -ErrorAction SilentlyContinue |
+        $installerItem = Get-ChildItem -LiteralPath $OutputDir -Filter "*-setup.exe" -File -ErrorAction SilentlyContinue |
             Sort-Object LastWriteTime -Descending | Select-Object -First 1
     }
-    if ($installer) {
-        Write-Host "  安装程序: $($installer.FullName)" -ForegroundColor White
+    if ($installerItem) {
+        Write-Host "  安装程序: $($installerItem.FullName)" -ForegroundColor White
     } else {
         Write-Host "  [提示] 未在 $OutputDir 找到安装程序 $InstallerName" -ForegroundColor DarkYellow
     }

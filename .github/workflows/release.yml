@@ -157,6 +157,8 @@ jobs:
     if: needs.gate.outputs.run == 'true'
     runs-on: windows-latest
     timeout-minutes: 350
+    env:
+      CCACHE_MAXSIZE: "4G"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -164,10 +166,16 @@ jobs:
           python-version: "${{ env.PYTHON_VERSION }}"
           cache: pip
       - run: pip install -r requirements.txt -r requirements-build.txt
-      - uses: actions/cache@v4
+      - name: 缓存 Nuitka 下载物与 ccache
+        uses: actions/cache@v4
         with:
-          path: ~/AppData/Local/Nuitka/Nuitka/Cache
-          key: nuitka-cache-${{ env.PYTHON_VERSION }}-${{ hashFiles('requirements-build.txt') }}
+          path: |
+            ~/AppData/Local/Nuitka/Nuitka/Cache/downloads
+            ~/AppData/Local/Nuitka/Nuitka/Cache/ccache
+          key: nuitka-cache-v2-py${{ env.PYTHON_VERSION }}-${{ hashFiles('requirements.txt', 'requirements-build.txt') }}
+          restore-keys: |
+            nuitka-cache-v2-py${{ env.PYTHON_VERSION }}-
+          save-always: true
       - name: 安装 NSIS
         shell: pwsh
         run: choco install nsis -y --no-progress
