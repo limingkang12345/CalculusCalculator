@@ -8,7 +8,7 @@ from infra.paths import _settings_path
 
 _theme = None
 
-APP_VERSION = "2.3.0"
+APP_VERSION = "2.3.2"
 
 SAVE_FILTER_KEYS = (
     "fs", "eqs", "rels", "vs", "cache", "pjs", "ljs",
